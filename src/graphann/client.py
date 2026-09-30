@@ -14,7 +14,7 @@ from __future__ import annotations
 import time
 from collections.abc import Iterable, Mapping
 from types import TracebackType
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any, Literal, TypeVar
 from urllib.parse import quote
 
 if TYPE_CHECKING:
@@ -33,6 +33,7 @@ from ._http import (
     DEFAULT_USER_AGENT,
     MetricsHook,
     RequestPlan,
+    backup_list_params,
     build_request,
     is_retriable_transport_error,
     parse_retry_after,
@@ -338,6 +339,28 @@ class Client:
     # Indexes
     # ==================================================================
 
+    def get_tenant_quota(self, tenant_id: str) -> M.TenantQuotaResponse:
+        """``GET /v1/tenants/{tenantID}/quota``.
+
+        ``max_storage_gb == 0`` means the tenant has no quota.
+        """
+        data = self._request("GET", f"/v1/tenants/{tenant_id}/quota")
+        return self._validate(M.TenantQuotaResponse, data)
+
+    def update_tenant_quota(
+        self, tenant_id: str, max_storage_gb: int
+    ) -> M.TenantQuotaResponse:
+        """``PUT /v1/tenants/{tenantID}/quota`` — needs the node admin token
+        when the node requires one.
+
+        ``max_storage_gb=0`` removes the quota; ingest over the quota
+        answers HTTP 507 (:class:`graphann.errors.ServerError`, code
+        ``insufficient_storage``).
+        """
+        body = self._dump(M.UpdateTenantQuotaRequest(max_storage_gb=max_storage_gb))
+        data = self._request("PUT", f"/v1/tenants/{tenant_id}/quota", body=body)
+        return self._validate(M.TenantQuotaResponse, data)
+
     def list_indexes(self, tenant_id: str) -> list[M.Index]:
         data = self._request("GET", f"/v1/tenants/{tenant_id}/indexes", cacheable=True)
         return self._validate(M.IndexList, data).indexes
@@ -351,7 +374,15 @@ class Client:
         id: str | None = None,
         compression: str | None = None,
         approximate: bool | None = None,
+        chunk_size: int | None = None,
+        chunk_overlap: int | None = None,
     ) -> M.Index:
+        """``POST /v1/tenants/{tenantID}/indexes``.
+
+        ``chunk_size`` (64..8192 bytes) and ``chunk_overlap`` (``>= 0``,
+        below ``chunk_size``) override the server chunker for this index;
+        supply both or neither.
+        """
         body = self._dump(
             M.CreateIndexRequest(
                 name=name,
@@ -359,6 +390,8 @@ class Client:
                 id=id,
                 compression=compression,
                 approximate=approximate,
+                chunk_size=chunk_size,
+                chunk_overlap=chunk_overlap,
             )
         )
         data = self._request("POST", f"/v1/tenants/{tenant_id}/indexes", body=body)
@@ -776,6 +809,8 @@ class Client:
         rerank_k: int | None = None,
         ef_search: int | None = None,
         hybrid: bool | None = None,
+        group_by: Literal["document"] | None = None,
+        max_per_doc: int | None = None,
         coalesce: bool = True,
         cache: bool = True,
     ) -> list[M.SearchResult]:
@@ -797,6 +832,10 @@ class Client:
         clamps rather than rejects: negative → default, > 2000 → 2000.
         Binary / PQ flat-scan modes ignore it.
 
+        ``group_by="document"`` caps chunks per source document at
+        ``max_per_doc`` (required, ``>= 1``); not supported on sharded
+        indexes.
+
         Use :meth:`search_full` to also receive the response envelope
         (sharded-search metadata such as ``partial``).
         """
@@ -813,6 +852,8 @@ class Client:
             rerank_k=rerank_k,
             ef_search=ef_search,
             hybrid=hybrid,
+            group_by=group_by,
+            max_per_doc=max_per_doc,
             coalesce=coalesce,
             cache=cache,
         ).results
@@ -832,6 +873,8 @@ class Client:
         rerank_k: int | None = None,
         ef_search: int | None = None,
         hybrid: bool | None = None,
+        group_by: Literal["document"] | None = None,
+        max_per_doc: int | None = None,
         coalesce: bool = True,
         cache: bool = True,
     ) -> M.SearchResponse:
@@ -859,6 +902,8 @@ class Client:
             rerank_k=rerank_k,
             ef_search=ef_search,
             hybrid=hybrid,
+            group_by=group_by,
+            max_per_doc=max_per_doc,
         )
         data = self._request(
             "POST",
@@ -1141,9 +1186,20 @@ class Client:
     # ==================================================================
 
     def create_api_key(
-        self, tenant_id: str, *, name: str, user_id: str = ""
+        self,
+        tenant_id: str,
+        *,
+        name: str,
+        user_id: str = "",
+        role: Literal["admin", "editor", "viewer"] | None = None,
     ) -> M.ApiKey:
-        body = self._dump(M.CreateApiKeyRequest(user_id=user_id, name=name))
+        """``POST /v1/tenants/{tenantID}/api-keys``.
+
+        ``role`` is required when ``user_id`` names no existing user, and
+        must equal that user's role when it does. Once a tenant has a key,
+        only an admin key of that tenant can create or revoke keys.
+        """
+        body = self._dump(M.CreateApiKeyRequest(user_id=user_id, name=name, role=role))
         data = self._request("POST", f"/v1/tenants/{tenant_id}/api-keys", body=body)
         return self._validate(M.ApiKey, data)
 
@@ -1195,6 +1251,16 @@ class Client:
         data = self._request("GET", "/v1/admin/embed-space")
         return self._validate(M.EmbedSpaceAdminResponse, data)
 
+    def get_api_key_status(self) -> M.APIKeyStatusResponse:
+        """``GET /v1/admin/api-key-status`` — per-tenant active-key counts
+        plus the node's security posture. Never carries key material.
+
+        Rows follow the node-wide listing scope: a node admin sees every
+        tenant, a tenant caller only its own.
+        """
+        data = self._request("GET", "/v1/admin/api-key-status")
+        return self._validate(M.APIKeyStatusResponse, data)
+
     # ==================================================================
     # Backups
     # ==================================================================
@@ -1222,16 +1288,56 @@ class Client:
         data = self._request("GET", f"/v1/tenants/{tenant_id}/backups", cacheable=True)
         return self._validate(M.ListBackupsResponse, data)
 
+    def list_all_backups(
+        self,
+        *,
+        tenant_id: str | None = None,
+        index_id: str | None = None,
+        limit: int | None = None,
+        cursor: str | None = None,
+    ) -> M.AdminBackupList:
+        """``GET /v1/admin/backups`` — one page of backups across tenants.
+
+        Admin only; the route exists only when the server runs with
+        ``--backup-dir``. Ordered newest first. Pass the previous page's
+        ``next_cursor`` as ``cursor`` to continue; an empty ``next_cursor``
+        marks the last page. ``limit`` is 1..1000 (server default 200).
+        A tenant-authenticated caller sees only its own tenant.
+        """
+        data = self._request(
+            "GET",
+            "/v1/admin/backups",
+            params=backup_list_params(tenant_id, index_id, limit, cursor),
+            cacheable=True,
+        )
+        return self._validate(M.AdminBackupList, data)
+
+    def get_backup_status(self) -> M.BackupScheduleStatus:
+        """``GET /v1/admin/backups/status`` — scheduled-backup loop state.
+
+        Admin only; the route exists only when the server runs with
+        ``--backup-dir``. ``enabled`` is ``False`` when no
+        ``--backup-cron`` schedule is configured.
+        """
+        data = self._request("GET", "/v1/admin/backups/status")
+        return self._validate(M.BackupScheduleStatus, data)
+
     def restore_backup(
-        self, tenant_id: str, backup_id: str, dest_index: str
+        self,
+        tenant_id: str,
+        backup_id: str,
+        dest_index: str,
+        *,
+        name: str | None = None,
     ) -> M.RestoreBackupResponse:
         """``POST /v1/tenants/{tenantID}/backups/{backupID}/restore`` — admin only.
 
         Restores into ``dest_index`` within the given tenant; the
         destination directory must be empty. ``backup_id`` is
-        percent-encoded (it contains slashes).
+        percent-encoded (it contains slashes). ``name`` is the restored
+        index's display name (server default: ``"<source name> (restored)"``).
         """
-        body = self._dump(M.RestoreBackupRequest(dest_index=dest_index))
+        body = self._dump(M.RestoreBackupRequest(dest_index=dest_index, name=name))
         data = self._request(
             "POST",
             f"/v1/tenants/{tenant_id}/backups/{quote(backup_id, safe='')}/restore",

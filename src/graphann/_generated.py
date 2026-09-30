@@ -34,6 +34,7 @@ class Code(Enum):
     index_building = "index_building"
     service_unavailable = "service_unavailable"
     payload_too_large = "payload_too_large"
+    insufficient_storage = "insufficient_storage"
     not_implemented = "not_implemented"
 
 
@@ -75,6 +76,19 @@ class TenantResponse(BaseModel):
     id: str | None = None
     name: str | None = None
     created_at: AwareDatetime | None = None
+
+
+class TenantQuotaResponse(BaseModel):
+    max_storage_gb: int | None = Field(
+        None, description="Storage quota in GB. 0 means no quota."
+    )
+    used_storage_gb: float | None = Field(
+        None, description="Current on-disk usage in GB, refreshed periodically."
+    )
+
+
+class UpdateTenantQuotaRequest(BaseModel):
+    max_storage_gb: int = Field(..., ge=0)
 
 
 class TenantDetailResponse(BaseModel):
@@ -126,6 +140,14 @@ class CreateIndexRequest(BaseModel):
     approximate: bool | None = Field(
         None,
         description='If true, skip the exact rerank step during PQ-mode search\n(TwoLevelSearcher.RerankRatio = 0). Recall drops ~1-2%;\nlatency drops 10-50x on the rerank-bound path. No-op for\nnon-PQ compression modes (`recompute`, `none`, `scalar`,\n`binary`) — those have no rerank step to skip. Defaults to\nfalse. See `docs/COMPRESSION.md` § "Approximate-only mode".\n',
+    )
+    chunk_size: int | None = Field(
+        None,
+        description="Optional per-index override of the server-wide chunker default\n(512 bytes). Bounded to [64, 8192]; must be supplied together\nwith `chunk_overlap` (both omitted/zero means \"use the server\ndefault\"). Applied the next time this index's LiveIndex is\nopened; does not retroactively rechunk data ingested before the\noverride was set, and survives restarts and compaction.\n\nThe EFFECTIVE chunk size actually used may be smaller than this\nvalue: it is also capped by the configured embedding model's\ntoken limit (e.g. local_onnx's bundled models cap it around 512\nbytes), so no chunk is ever built that the model would silently\ntruncate. This bound is independent of the [64, 8192] range\nchecked here — it depends on which embedding model the index\nuses — so a chunk_size accepted by this validation can still be\nclamped down at chunking time.\n",
+    )
+    chunk_overlap: int | None = Field(
+        None,
+        description="Optional per-index override of the server-wide chunker overlap\ndefault (50 bytes). Must be `>= 0` and strictly less than\n`chunk_size`.\n\nValidated here only against `chunk_size`, not against the\nembedding model's token-limited EFFECTIVE chunk size (see\n`chunk_size` above). The chunker separately caps the overlap it\nactually uses to at most a quarter of the effective chunk size,\nso an overlap that looks valid against a large `chunk_size` can\nstill be reduced once the model's token budget shrinks the\neffective size.\n",
     )
 
 
@@ -213,6 +235,14 @@ class IndexInfo(BaseModel):
         None,
         description="True once the index has ingested at least one client-supplied\n(precomputed) vector -- meaning the stored vectors/codes live\nin the CLIENT's embedding space, not the server embedder's.\nOnce set, compacted search paths rank candidates in the\nindex's own code space and never re-embed candidate texts for\nreranking.\n",
     )
+    chunk_size: int | None = Field(
+        None,
+        description="Per-index chunker override, if set via\n`CreateIndexRequest.chunk_size`. Absent/zero means the server\ndefault (512 bytes) is used. This is the REQUESTED size; the\neffective size used at chunking time is also capped by the\nindex's embedding model's token limit (see\n`CreateIndexRequest.chunk_size`) and may be smaller.\n",
+    )
+    chunk_overlap: int | None = Field(
+        None,
+        description="Per-index chunker overlap override, if set via\n`CreateIndexRequest.chunk_overlap`. Absent/zero means the\nserver default (50 bytes) is used. See\n`CreateIndexRequest.chunk_overlap` for how this interacts with\nthe embedding model's token-capped effective chunk size.\n",
+    )
     embedding_backend: str | None = Field(
         None,
         description="Per-index embedding backend override, if configured. Empty\nfor the default (process-wide embedder). See\n`UpdateIndexRequest.embedding_backend`.\n",
@@ -241,6 +271,7 @@ class EmbedSpaceState(Enum):
     external_unverified = "external_unverified"
     external_agree = "external_agree"
     external_diverged = "external_diverged"
+    empty = "empty"
 
 
 class EmbedSpacePolicy(Enum):
@@ -254,7 +285,8 @@ class IndexStatusResponse(BaseModel):
     status: Status2 | None = None
     error: str | None = None
     embed_space_state: EmbedSpaceState | None = Field(
-        None, description="Embedding-space classification of this index."
+        None,
+        description="Embedding-space classification of this index. empty means the\nindex holds no vectors (0 chunks), so there is nothing to\ncompare -- not a risk signal. It takes precedence over every\nother state.\n",
     )
     embed_fingerprint: str | None = Field(
         None, description="The index's own stored embedding fingerprint."
@@ -374,6 +406,10 @@ class AddDocumentsResponse(BaseModel):
         None,
         description="Present only when the server minted external IDs during this\ningest. A sharded index requires an external ID per document (it\nis the routing key), so documents that arrive without one are\ngiven one; this returns the durable IDs. Absent entirely for\nunsharded ingests and for sharded ingests where the client\nsupplied every ID.\n",
     )
+    warnings: list[str] | None = Field(
+        None,
+        description="Advisory only -- the request still succeeds and every document is\nstill ingested. Currently populated only on the precomputed-vector\npath (every document carries `vector`) for a document whose text\nexceeds the embedder's estimated token budget. The client already\ncomputed the vector for that exact text, so the document is never\nrejected -- but any FUTURE re-embed of the stored text (a\ntext-ingested index's rerank re-embed, or a model switch/reembed)\nwill silently truncate it at the model's token limit. Chunk\ndocuments before embedding them to avoid this.\n",
+    )
 
 
 class GetDocumentChunk(BaseModel):
@@ -483,6 +519,10 @@ class SearchFilter(BaseModel):
     )
 
 
+class GroupBy(Enum):
+    document = "document"
+
+
 class SearchRequest(BaseModel):
     query: str | None = Field(None, description="Text query for semantic search.")
     vector: list[float] | None = Field(
@@ -515,6 +555,15 @@ class SearchRequest(BaseModel):
         False,
         description="Fuses the dense (semantic) results with a BM25 lexical\nranking via Reciprocal Rank Fusion (RRF), so rare-token /\nkeyword matches surface alongside semantic ones. Applies to\ntext `query` searches only -- ignored for vector-only\nrequests. Default false = dense-only. Safe to flip: falls\nback to dense-only results if the lexical index can't be\nbuilt.\n",
     )
+    group_by: GroupBy | None = Field(
+        None,
+        description="Collapses results so no more than `max_per_doc` chunks from\nthe same source document appear in the response -- a\ndocument chunked into many pieces can otherwise flood top-k\nwith near-duplicate chunks and crowd out other relevant\ndocuments. Grouped by each result's own `id` (the document's\nclient-provided external ID, shared by every chunk of one\ndocument on every ingest path), not by the internal\n`document_id` in `metadata`. Only `\"document\"` is supported.\nUnset (the default) is dense-only, byte-identical to the\npre-`group_by` behavior. Requires `max_per_doc` to also be\nset. Not currently supported on a sharded index -- returns\n400.\n",
+    )
+    max_per_doc: int | None = Field(
+        None,
+        description="Maximum chunks from the same document allowed in the\nresults. Required (>= 1) when `group_by` is set; an error if\n`group_by` is set and this is unset or less than 1. Ignored\n(no effect, no validation) when `group_by` is unset.\n",
+        ge=1,
+    )
 
 
 class Metadata(BaseModel):
@@ -524,9 +573,16 @@ class Metadata(BaseModel):
     __annotations__ = {
         "__pydantic_extra__": Dict[str, Any],
     }
-    document_id: int | None = Field(None, description="Internal document ID.")
+    document_id: int | None = Field(
+        None,
+        description="Internal per-batch document counter. NOT a stable or\nglobally unique document identity -- it is 0 for every\nchunk ingested through the precomputed-vector path, and\ncan repeat across compactions. `group_by` does not use\nit; use the result's own `id` to identify a document.\n",
+    )
     chunk_index: int | None = Field(
         None, description="Chunk index within the document."
+    )
+    chunk_count: int | None = Field(
+        None,
+        description="How many candidates for this result's document (grouped\nby `id`) appeared in the over-fetched pool the server\nexamined before applying `max_per_doc` -- not the\ndocument's true total chunk count in the index. Present\nonly when the request set `group_by`.\n",
     )
     repo_id: str | None = Field(None, description="Repository ID for RBAC filtering.")
     file_path: str | None = Field(None, description="File path within the repository.")
@@ -936,6 +992,67 @@ class AdminCleanupResponse(BaseModel):
     dry_run: bool = Field(..., description="Echoes whether the sweep was a dry run.")
 
 
+class AdminBackupRow(BaseModel):
+    id: str = Field(..., description="Opaque backup id, also the storage key prefix.")
+    tenant_id: str
+    tenant_name: str = Field(
+        ..., description="Empty when the owning tenant no longer exists."
+    )
+    index_id: str
+    index_name: str = Field(
+        ..., description="Empty when the owning index no longer exists."
+    )
+    created_at: AwareDatetime
+    total_size: int
+    num_chunks: int
+
+
+class AdminBackupList(BaseModel):
+    backups: list[AdminBackupRow]
+    next_cursor: str = Field(
+        ..., description="Opaque cursor for the next page. Empty on the last page."
+    )
+    total: int = Field(
+        ..., description="Count of backups matching the filters, before paging."
+    )
+
+
+class BackupScheduleStatus(BaseModel):
+    enabled: bool = Field(
+        ...,
+        description="True once a scheduler is running (--backup-dir and --backup-cron both set).",
+    )
+    schedule: str | None = Field(
+        None,
+        description="The cron spec the scheduler was started with.",
+        examples=["0 2 * * *"],
+    )
+    keep: int = Field(
+        ..., description="Number of backups retained per index after each run."
+    )
+    interval_seconds: int | None = Field(
+        None, description="Cadence derived from the cron spec, in seconds."
+    )
+    next_run: AwareDatetime | None = Field(
+        None, description="Timestamp of the next scheduled run."
+    )
+    last_run: AwareDatetime | None = Field(
+        None, description="Timestamp of the most recent run, successful or not."
+    )
+    last_success: AwareDatetime | None = Field(
+        None, description="Timestamp of the most recent successful run."
+    )
+    last_run_ok: bool | None = Field(
+        None, description="Whether the most recent run succeeded."
+    )
+    runs_ok: int = Field(
+        ..., description="Total successful runs since the process started."
+    )
+    runs_failed: int = Field(
+        ..., description="Total failed runs since the process started."
+    )
+
+
 class State(Enum):
     alive = "alive"
     suspect = "suspect"
@@ -981,11 +1098,22 @@ class ClusterHealthResponse(BaseModel):
     under_replicated_shards: int | None = None
 
 
+class Role(Enum):
+    admin = "admin"
+    editor = "editor"
+    viewer = "viewer"
+
+
 class CreateAPIKeyRequest(BaseModel):
     user_id: str = Field(
-        ..., description="Owning user ID. Must already exist inside the tenant."
+        ...,
+        description="Owning user ID (`u_` prefix). Without `role`, it must name an\nexisting user inside the tenant. With `role`, it may name a new\nprincipal: the key record stores the role.\n",
     )
     name: str = Field(..., description="Human-readable label stored alongside the key.")
+    role: Role | None = Field(
+        None,
+        description="Role the key carries. Required when `user_id` does not name an\nexisting user. When it names one, the role must equal that\nuser's role. Mint an `admin` key first: once a tenant has a key,\nonly an admin key of that tenant can create or revoke keys.\n",
+    )
 
 
 class CreateAPIKeyResponse(BaseModel):
@@ -1167,6 +1295,7 @@ class State2(Enum):
     external_unverified = "external_unverified"
     external_agree = "external_agree"
     external_diverged = "external_diverged"
+    empty = "empty"
 
 
 class EmbedSpaceIndexRow(BaseModel):
@@ -1176,11 +1305,18 @@ class EmbedSpaceIndexRow(BaseModel):
         None,
         description="Whether this index is currently resident in memory (vs. classified by peeking its on-disk header).",
     )
-    state: State2 | None = None
+    state: State2 | None = Field(
+        None,
+        description="empty means the index holds no vectors (num_chunks == 0), so\nthere is nothing to compare -- not a risk signal. It takes\nprecedence over every other state, including a stamped mismatch\nor an external state.\n",
+    )
     embed_fingerprint: str | None = Field(
         None, description="The index's own stored embedding fingerprint."
     )
     detail: str | None = None
+    num_chunks: int | None = Field(
+        None,
+        description='This index\'s chunk count. 0 is exactly the condition that\nresolves state to "empty".\n',
+    )
     checked_at: AwareDatetime | None = Field(
         None,
         description="When this row's state was last resolved. Absent if never checked.",
@@ -1205,9 +1341,37 @@ class EmbedSpaceAdminResponse(BaseModel):
     )
     counts: dict[str, int] | None = Field(
         None,
-        description='Count of indexes per state. Always has all six\nEmbedSpaceState keys present, even at zero, so callers can\ndistinguish "no indexes in this state" from "this state\ndoesn\'t exist". sum(counts.values()) == len(indexes).\n',
+        description='Count of indexes per state. Always has all seven\nEmbedSpaceState keys present, even at zero, so callers can\ndistinguish "no indexes in this state" from "this state\ndoesn\'t exist". sum(counts.values()) == len(indexes).\n',
     )
     indexes: list[EmbedSpaceIndexRow] | None = None
+
+
+class APIKeyStatusTenantRow(BaseModel):
+    tenant_id: str | None = None
+    tenant_name: str | None = None
+    active_keys: int | None = Field(
+        None, description="Number of active (non-revoked) API keys this tenant holds."
+    )
+    locked: bool | None = Field(
+        None,
+        description="Whether the tenant may be addressed only with one of its own\nkeys (the per-tenant key rule): active_keys > 0 AND the rule's\nkill switch (GRAPHANN_TENANT_KEY_ENFORCEMENT=off) is not set.\n",
+    )
+
+
+class APIKeyStatusResponse(BaseModel):
+    tenants: list[APIKeyStatusTenantRow] | None = Field(
+        None,
+        description="Scoped to the caller: every tenant for a node admin, only the\ncaller's own tenant for a tenant-authenticated caller, or\nevery tenant except keyed ones for an anonymous caller.\n",
+    )
+    strict_auth: bool | None = None
+    admin_token_configured: bool | None = Field(
+        None,
+        description="Whether the node admin token (--admin-token) is set. Never the token itself.",
+    )
+    metrics_public: bool | None = None
+    tenant_key_enforcement: bool | None = Field(
+        None, description="False only when GRAPHANN_TENANT_KEY_ENFORCEMENT=off."
+    )
 
 
 class BackupChunkInfo(BaseModel):
@@ -1257,7 +1421,11 @@ class ListBackupsResponse(BaseModel):
 class RestoreBackupRequest(BaseModel):
     dest_index: str = Field(
         ...,
-        description="Destination index within the path tenant. The destination directory must be empty -- restore refuses to overwrite existing data.",
+        description="Must be a new, unused index id -- restore creates it and refuses to overwrite an existing index (index ids are global across tenants).",
+    )
+    name: str | None = Field(
+        None,
+        description='Display name for the restored index. Defaults to "<source name> (restored)" when omitted.',
     )
 
 

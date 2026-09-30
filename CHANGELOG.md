@@ -4,6 +4,40 @@ All notable changes to the `graphann` Python SDK are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.0] - 2026-09-30
+
+### Added
+
+- Quota, security and backup admin operations (sync and async):
+  `get_tenant_quota`, `update_tenant_quota`, `get_api_key_status`,
+  `list_all_backups` (filters `tenant_id`, `index_id`; keyset `limit` /
+  `cursor`, returns `AdminBackupList` with `next_cursor` and `total`) and
+  `get_backup_status`. New models `TenantQuotaResponse`,
+  `UpdateTenantQuotaRequest`, `AdminBackupRow`, `AdminBackupList`,
+  `BackupScheduleStatus`, `APIKeyStatusTenantRow`, `APIKeyStatusResponse`.
+- Request options: `create_index(chunk_size=, chunk_overlap=)`,
+  `search` / `search_full(group_by="document", max_per_doc=)`,
+  `create_api_key(role=)` and `restore_backup(name=)`.
+- Response fields: `AddDocumentsResponse.warnings`; `Index` chunker,
+  embedding-override, `vectors_external`, `last_compacted_at`, `created_by`,
+  `path`, `metadata` and `error`; `IndexStatus` embed-space fields;
+  `LiveIndexStats` size and rebuild-advisory fields;
+  `UpsertResourceResponse.index_id`; `MultiSearchRequest.max_results`
+  (deprecated server alias of `k`).
+- `models.APIError` and `models.ErrorCode` (adds `quota_exceeded`,
+  `insufficient_storage`, `not_implemented` and the other server codes).
+
+### Changed
+
+- Regenerated `_generated.py` from the refreshed spec: `EmbedSpaceState`
+  gains `empty`, `EmbedSpaceAdminResponse.counts` carries seven keys and
+  `EmbedSpaceIndexRow.num_chunks` is exposed.
+
+### Fixed
+
+- README listed `5xx` as retried; the retry policy covers `429`, `502`,
+  `503` and `504`.
+
 ## [0.9.1] - 2026-09-07
 
 ### Fixed

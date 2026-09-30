@@ -11,7 +11,7 @@ import asyncio
 import time
 from collections.abc import Iterable, Mapping
 from types import TracebackType
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any, Literal, TypeVar
 from urllib.parse import quote
 
 if TYPE_CHECKING:
@@ -34,6 +34,7 @@ from ._http import (
     DEFAULT_USER_AGENT,
     MetricsHook,
     RequestPlan,
+    backup_list_params,
     build_request,
     is_retriable_transport_error,
     parse_retry_after,
@@ -315,6 +316,21 @@ class AsyncClient:
     # Indexes
     # ==================================================================
 
+    async def get_tenant_quota(self, tenant_id: str) -> M.TenantQuotaResponse:
+        """``GET /v1/tenants/{tenantID}/quota``. See
+        :meth:`graphann.client.Client.get_tenant_quota`."""
+        data = await self._request("GET", f"/v1/tenants/{tenant_id}/quota")
+        return self._validate(M.TenantQuotaResponse, data)
+
+    async def update_tenant_quota(
+        self, tenant_id: str, max_storage_gb: int
+    ) -> M.TenantQuotaResponse:
+        """``PUT /v1/tenants/{tenantID}/quota``. See
+        :meth:`graphann.client.Client.update_tenant_quota`."""
+        body = self._dump(M.UpdateTenantQuotaRequest(max_storage_gb=max_storage_gb))
+        data = await self._request("PUT", f"/v1/tenants/{tenant_id}/quota", body=body)
+        return self._validate(M.TenantQuotaResponse, data)
+
     async def list_indexes(self, tenant_id: str) -> list[M.Index]:
         data = await self._request(
             "GET", f"/v1/tenants/{tenant_id}/indexes", cacheable=True
@@ -330,7 +346,11 @@ class AsyncClient:
         id: str | None = None,
         compression: str | None = None,
         approximate: bool | None = None,
+        chunk_size: int | None = None,
+        chunk_overlap: int | None = None,
     ) -> M.Index:
+        """``POST /v1/tenants/{tenantID}/indexes``. See
+        :meth:`graphann.client.Client.create_index`."""
         body = self._dump(
             M.CreateIndexRequest(
                 name=name,
@@ -338,6 +358,8 @@ class AsyncClient:
                 id=id,
                 compression=compression,
                 approximate=approximate,
+                chunk_size=chunk_size,
+                chunk_overlap=chunk_overlap,
             )
         )
         data = await self._request(
@@ -686,6 +708,8 @@ class AsyncClient:
         rerank_k: int | None = None,
         ef_search: int | None = None,
         hybrid: bool | None = None,
+        group_by: Literal["document"] | None = None,
+        max_per_doc: int | None = None,
         coalesce: bool = True,
         cache: bool = True,
     ) -> list[M.SearchResult]:
@@ -698,7 +722,9 @@ class AsyncClient:
         ``k``. Vector-only requests ignore ``rerank``. ``ef_search``
         overrides the server's default HNSW beam width for this query
         (clamped, never rejected). ``hybrid=True`` fuses dense results
-        with a BM25 lexical ranking (text queries only). Use
+        with a BM25 lexical ranking (text queries only).
+        ``group_by="document"`` caps chunks per source document at
+        ``max_per_doc`` (required, ``>= 1``). Use
         :meth:`search_full` to also receive the response envelope.
         """
         resp = await self.search_full(
@@ -714,6 +740,8 @@ class AsyncClient:
             rerank_k=rerank_k,
             ef_search=ef_search,
             hybrid=hybrid,
+            group_by=group_by,
+            max_per_doc=max_per_doc,
             coalesce=coalesce,
             cache=cache,
         )
@@ -734,6 +762,8 @@ class AsyncClient:
         rerank_k: int | None = None,
         ef_search: int | None = None,
         hybrid: bool | None = None,
+        group_by: Literal["document"] | None = None,
+        max_per_doc: int | None = None,
         coalesce: bool = True,
         cache: bool = True,
     ) -> M.SearchResponse:
@@ -759,6 +789,8 @@ class AsyncClient:
             rerank_k=rerank_k,
             ef_search=ef_search,
             hybrid=hybrid,
+            group_by=group_by,
+            max_per_doc=max_per_doc,
         )
         data = await self._request(
             "POST",
@@ -1037,9 +1069,16 @@ class AsyncClient:
     # ==================================================================
 
     async def create_api_key(
-        self, tenant_id: str, *, name: str, user_id: str = ""
+        self,
+        tenant_id: str,
+        *,
+        name: str,
+        user_id: str = "",
+        role: Literal["admin", "editor", "viewer"] | None = None,
     ) -> M.ApiKey:
-        body = self._dump(M.CreateApiKeyRequest(user_id=user_id, name=name))
+        """``POST /v1/tenants/{tenantID}/api-keys``. See
+        :meth:`graphann.client.Client.create_api_key`."""
+        body = self._dump(M.CreateApiKeyRequest(user_id=user_id, name=name, role=role))
         data = await self._request(
             "POST", f"/v1/tenants/{tenant_id}/api-keys", body=body
         )
@@ -1089,6 +1128,12 @@ class AsyncClient:
         data = await self._request("GET", "/v1/admin/embed-space")
         return self._validate(M.EmbedSpaceAdminResponse, data)
 
+    async def get_api_key_status(self) -> M.APIKeyStatusResponse:
+        """``GET /v1/admin/api-key-status``. See
+        :meth:`graphann.client.Client.get_api_key_status`."""
+        data = await self._request("GET", "/v1/admin/api-key-status")
+        return self._validate(M.APIKeyStatusResponse, data)
+
     # ==================================================================
     # Backups
     # ==================================================================
@@ -1111,12 +1156,41 @@ class AsyncClient:
         )
         return self._validate(M.ListBackupsResponse, data)
 
+    async def list_all_backups(
+        self,
+        *,
+        tenant_id: str | None = None,
+        index_id: str | None = None,
+        limit: int | None = None,
+        cursor: str | None = None,
+    ) -> M.AdminBackupList:
+        """``GET /v1/admin/backups``. See
+        :meth:`graphann.client.Client.list_all_backups`."""
+        data = await self._request(
+            "GET",
+            "/v1/admin/backups",
+            params=backup_list_params(tenant_id, index_id, limit, cursor),
+            cacheable=True,
+        )
+        return self._validate(M.AdminBackupList, data)
+
+    async def get_backup_status(self) -> M.BackupScheduleStatus:
+        """``GET /v1/admin/backups/status``. See
+        :meth:`graphann.client.Client.get_backup_status`."""
+        data = await self._request("GET", "/v1/admin/backups/status")
+        return self._validate(M.BackupScheduleStatus, data)
+
     async def restore_backup(
-        self, tenant_id: str, backup_id: str, dest_index: str
+        self,
+        tenant_id: str,
+        backup_id: str,
+        dest_index: str,
+        *,
+        name: str | None = None,
     ) -> M.RestoreBackupResponse:
         """``POST .../backups/{backupID}/restore``. See
         :meth:`graphann.client.Client.restore_backup`."""
-        body = self._dump(M.RestoreBackupRequest(dest_index=dest_index))
+        body = self._dump(M.RestoreBackupRequest(dest_index=dest_index, name=name))
         data = await self._request(
             "POST",
             f"/v1/tenants/{tenant_id}/backups/{quote(backup_id, safe='')}/restore",

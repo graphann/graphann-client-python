@@ -17,14 +17,14 @@ metrics hooks, and Pydantic v2 models for every payload.
 
 ## Installation
 
-Install v0.9.1 from GitHub in an active virtual environment:
+Install v0.10.0 from GitHub in an active virtual environment:
 
 ```bash
-python -m pip install 'graphann @ git+https://github.com/graphann/graphann-client-python.git@v0.9.1'
+python -m pip install 'graphann @ git+https://github.com/graphann/graphann-client-python.git@v0.10.0'
 ```
 
 Releases are distributed through GitHub, not PyPI. The
-[v0.9.1 release](https://github.com/graphann/graphann-client-python/releases/tag/v0.9.1)
+[v0.10.0 release](https://github.com/graphann/graphann-client-python/releases/tag/v0.10.0)
 also provides a wheel and source distribution.
 
 ## Quickstart
@@ -74,6 +74,49 @@ with Client(
         print(hit.id, hit.score, hit.rerank_score)
 ```
 
+## Search grouping, chunker overrides and API-key roles
+
+```python
+# At most 2 chunks per source document; max_per_doc is required with group_by.
+client.search("t_abc", "i_xyz", query="audit", group_by="document", max_per_doc=2)
+
+# Per-index chunker override in bytes (set both or neither).
+client.create_index("t_abc", "docs", chunk_size=256, chunk_overlap=32)
+
+# role is required when user_id names no existing user.
+client.create_api_key("t_abc", name="bootstrap", user_id="u_new", role="admin")
+```
+
+`AddDocumentsResponse.warnings` carries advisory messages; the ingest still
+succeeded.
+
+## Admin: quota, key status and backups
+
+```python
+quota = client.update_tenant_quota("t_abc", 50)   # GB; 0 removes the quota
+print(client.get_tenant_quota("t_abc").used_storage_gb)
+
+status = client.get_api_key_status()              # counts and posture, never keys
+print(status.strict_auth, [(t.tenant_id, t.locked) for t in status.tenants or []])
+
+# Cross-tenant backups, keyset-paginated (server needs --backup-dir).
+cursor = None
+while True:
+    page = client.list_all_backups(tenant_id="t_abc", limit=100, cursor=cursor)
+    for row in page.backups:
+        print(row.id, row.index_name, row.total_size)
+    cursor = page.next_cursor
+    if not cursor:
+        break
+
+print(client.get_backup_status().enabled)         # scheduled-backup loop state
+client.restore_backup("t_abc", backup_id, "i_new", name="Docs (restored)")
+```
+
+Ingest over a tenant quota answers HTTP 507, raised as `ServerError` with
+`code == "insufficient_storage"`. `graphann.models.ErrorCode` lists every
+server error code.
+
 ## Asynchronous usage
 
 ```python
@@ -119,8 +162,8 @@ except AuthenticationError:
 
 ## Cross-cutting features
 
-- **Retries.** Exponential backoff with full jitter on `429`, `5xx`,
-  and transport errors. The server's `Retry-After` header is honoured.
+- **Retries.** Exponential backoff with full jitter on `429`, `502`, `503`,
+  `504` and transport errors. The server's `Retry-After` header is honoured.
 - **Singleflight.** Identical concurrent search calls collapse to a
   single upstream request so a thundering herd never reaches the
   database.

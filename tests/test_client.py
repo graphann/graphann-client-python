@@ -531,9 +531,8 @@ def test_delete_chunks_sends_id_list_to_placeholder_path(
 
 
 def test_delete_chunks_rejects_empty_list(url: str) -> None:
-    with (
-        make_client(url) as c,
-        pytest.raises(ValueError, match="at least one chunk id"),
+    with make_client(url) as c, pytest.raises(
+        ValueError, match="at least one chunk id"
     ):
         c.delete_chunks("t_unit", "i_1", [])
 

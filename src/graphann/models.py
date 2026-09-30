@@ -21,13 +21,20 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from ._generated import AdminBackupList as AdminBackupList
+from ._generated import AdminBackupRow as AdminBackupRow
+from ._generated import APIError as APIError
+from ._generated import APIKeyStatusResponse as APIKeyStatusResponse
+from ._generated import APIKeyStatusTenantRow as APIKeyStatusTenantRow
 from ._generated import BackupChunkInfo as BackupChunkInfo
 from ._generated import BackupManifest as BackupManifest
 from ._generated import BackupMeta as BackupMeta
+from ._generated import BackupScheduleStatus as BackupScheduleStatus
 from ._generated import BackupSummary as BackupSummary
 from ._generated import BatchSearchRequest as BatchSearchRequest
 from ._generated import BatchSearchResponse as BatchSearchResponse
 from ._generated import BatchSearchResult as BatchSearchResult
+from ._generated import Code as ErrorCode
 from ._generated import CompactAllResponse as CompactAllResponse
 from ._generated import CompactAllSkipped as CompactAllSkipped
 from ._generated import CreateBackupResponse as CreateBackupResponse
@@ -40,14 +47,22 @@ from ._generated import LicenseStatus as LicenseStatus
 from ._generated import ListBackupsResponse as ListBackupsResponse
 from ._generated import RestoreBackupRequest as RestoreBackupRequest
 from ._generated import RestoreBackupResponse as RestoreBackupResponse
+from ._generated import TenantQuotaResponse as TenantQuotaResponse
+from ._generated import UpdateTenantQuotaRequest as UpdateTenantQuotaRequest
 
 __all__ = [
+    "APIError",
+    "APIKeyStatusResponse",
+    "APIKeyStatusTenantRow",
     "AddDocumentsResponse",
+    "AdminBackupList",
+    "AdminBackupRow",
     "ApiKey",
     "ApiKeyList",
     "BackupChunkInfo",
     "BackupManifest",
     "BackupMeta",
+    "BackupScheduleStatus",
     "BackupSummary",
     "BatchSearchRequest",
     "BatchSearchResponse",
@@ -77,6 +92,7 @@ __all__ = [
     "DocumentListPage",
     "EmbedSpaceAdminResponse",
     "EmbedSpaceIndexRow",
+    "ErrorCode",
     "FlushResponse",
     "GCResponse",
     "Health",
@@ -113,7 +129,9 @@ __all__ = [
     "SearchResult",
     "Tenant",
     "TenantList",
+    "TenantQuotaResponse",
     "UpdateIndexRequest",
+    "UpdateTenantQuotaRequest",
     "UpsertResourceRequest",
     "UpsertResourceResponse",
 ]
@@ -175,6 +193,16 @@ class CreateTenantRequest(BaseModel):
 
 
 IndexStatusValue = Literal["pending", "building", "ready", "error", "deleted"]
+EmbedSpaceStateValue = Literal[
+    "unknown",
+    "verified",
+    "mismatch",
+    "external_unverified",
+    "external_agree",
+    "external_diverged",
+    "empty",
+]
+EmbedSpacePolicyValue = Literal["warn", "refuse_search", "refuse_open"]
 
 
 class Index(_Loose):
@@ -194,6 +222,21 @@ class Index(_Loose):
     compression: str | None = None
     # Whether approximate (HNSW) search is enabled.
     approximate: bool | None = None
+    error: str | None = None
+    last_compacted_at: datetime | None = None
+    created_by: str | None = None
+    path: str | None = None
+    metadata: dict[str, str] | None = None
+    # True once the index ingested a client-supplied (precomputed) vector.
+    vectors_external: bool | None = None
+    # Per-index chunker overrides; absent/0 means the server default.
+    chunk_size: int | None = None
+    chunk_overlap: int | None = None
+    embedding_backend: str | None = None
+    embedding_model: str | None = None
+    embedding_endpoint: str | None = None
+    embedding_dimension: int | None = None
+    embedding_api_key_env: str | None = None
 
 
 class IndexList(_Loose):
@@ -211,6 +254,10 @@ class CreateIndexRequest(BaseModel):
     compression: str | None = None
     # Optional: enable approximate (HNSW) search. None defers to server default.
     approximate: bool | None = None
+    # Per-index chunker override in bytes: chunk_size in [64, 8192],
+    # 0 <= chunk_overlap < chunk_size. Set both or neither.
+    chunk_size: int | None = None
+    chunk_overlap: int | None = None
 
 
 class UpdateIndexRequest(BaseModel):
@@ -238,6 +285,13 @@ class IndexStatus(_Loose):
     index_id: str
     status: str
     error: str | None = None
+    # "empty" means zero chunks: nothing to compare, not a risk signal.
+    embed_space_state: EmbedSpaceStateValue | None = None
+    embed_fingerprint: str | None = None
+    server_embed_fingerprint: str | None = None
+    embed_space_policy: EmbedSpacePolicyValue | None = None
+    embed_space_detail: str | None = None
+    embed_space_checked_at: datetime | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -292,6 +346,9 @@ class AddDocumentsResponse(_Loose):
     # ``None`` on unsharded deployments and when every document supplied
     # its own ``id``.
     external_ids: list[str] | None = None
+    # Advisory only: the request still succeeded and every document was
+    # ingested (e.g. precomputed-vector text longer than the embedder limit).
+    warnings: list[str] | None = None
 
 
 class ImportDocumentsResponse(_Loose):
@@ -432,6 +489,11 @@ class SearchRequest(BaseModel):
     # index can't be built. Default False preserves prior behavior.
     hybrid: bool | None = None
 
+    # Caps chunks per source document; ``max_per_doc`` (>= 1) is then
+    # required. Unsupported on sharded indexes (HTTP 400).
+    group_by: Literal["document"] | None = None
+    max_per_doc: int | None = None
+
 
 class SearchResult(_Loose):
     """One hit in a search response.
@@ -492,6 +554,17 @@ class LiveIndexStats(_Loose):
     is_dirty: bool | None = None
     num_chunks: int | None = None
     num_docs: int | None = None
+    frozen_chunks: int | None = None
+    base_bytes: int | None = None
+    delta_bytes: int | None = None
+    embedding_sidecar_bytes: int | None = None
+    raw_bytes: int | None = None
+    index_size_bytes: int | None = None
+    compression_ratio: float | None = None
+    base_deleted_chunks: int | None = None
+    base_deleted_fraction: float | None = None
+    # Advisory only: the server never auto-compacts on it.
+    rebuild_recommended: bool | None = None
 
 
 class PendingStatus(_Loose):
@@ -669,6 +742,8 @@ class MultiSearchRequest(BaseModel):
     start_time: int | None = None
     end_time: int | None = None
     distance_threshold: float | None = None
+    # Deprecated server-side alias of ``k``.
+    max_results: int | None = None
 
 
 class MultiSearchResult(_Loose):
@@ -743,14 +818,17 @@ class LLMSettingsResponse(_Loose):
 class CreateApiKeyRequest(BaseModel):
     """Body for ``POST /v1/tenants/{tid}/api-keys``.
 
-    Both fields are sent. ``user_id`` may be empty (scopes the key to the
-    tenant rather than a specific user); ``name`` is the key's label.
+    ``user_id`` and ``name`` are always sent. ``user_id`` may be empty
+    (scopes the key to the tenant rather than a specific user); ``name`` is
+    the key's label. ``role`` is required when ``user_id`` names no existing
+    user, and must equal that user's role when it does.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     user_id: str = ""
     name: str = ""
+    role: Literal["admin", "editor", "viewer"] | None = None
 
 
 class ApiKey(_Loose):
@@ -803,6 +881,7 @@ class UpsertResourceResponse(_Loose):
     """Response from ``PUT .../resources/{resID}``."""
 
     resource_id: str
+    index_id: str | None = None
     chunks_added: int
     chunks_tombstoned: int
     # "create" on first upsert, "update" on subsequent ones.

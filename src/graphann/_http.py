@@ -39,6 +39,7 @@ __all__ = [
     "DEFAULT_USER_AGENT",
     "MetricsHook",
     "RequestPlan",
+    "backup_list_params",
     "build_request",
     "build_user_agent",
     "is_retriable_transport_error",
@@ -292,3 +293,18 @@ def safe_metrics(
         hook(name, value, labels)
     except Exception:
         pass
+
+
+def backup_list_params(
+    tenant_id: str | None,
+    index_id: str | None,
+    limit: int | None,
+    cursor: str | None,
+) -> dict[str, Any] | None:
+    params = {
+        "tenant_id": tenant_id,
+        "index_id": index_id,
+        "limit": limit,
+        "cursor": cursor,
+    }
+    return {k: v for k, v in params.items() if v is not None} or None
