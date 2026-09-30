@@ -11,7 +11,7 @@ variant returns awaitables and yields async iterators for pagination.
 ## Install
 
 ```bash
-pip install graphann==0.9.0
+pip install graphann==0.10.1
 ```
 
 Requires Python 3.10+, httpx 0.27+, Pydantic 2.5+.
@@ -182,13 +182,14 @@ per-batch, immediately-searchable behavior.
 ## API keys: create / list / revoke
 
 ```python
-# create_api_key(tenant_id, *, name, user_id="")
+# create_api_key(tenant_id, *, name, user_id="", role=None)
 key = client.create_api_key("t_abc", name="ci-key", user_id="u_1")
 print(key.id, key.name, key.plaintext)   # plaintext is the one-time secret
 ```
 
-The request body is `{"user_id": ..., "name": ...}`; both fields are
-sent. `name` is required (the key's label); `user_id` is optional — an
+The request body is `{"user_id": ..., "name": ...}` plus `role`
+(`"admin"` | `"editor"` | `"viewer"`) when given; `role` is required when
+`user_id` names no existing user. `name` is required (the key's label); `user_id` is optional — an
 empty `user_id` scopes the key to the tenant rather than a specific
 user.
 
@@ -229,6 +230,10 @@ except RateLimitError as exc:
 except ValidationError:
     ...                               # 400, e.g. mixed vector/non-vector batch
 ```
+
+`graphann.models.ErrorCode` lists every server error `code` (including
+`bad_gateway` and `unprocessable_entity`); `ServerError.code` carries the
+raw string.
 
 `create_index` / `create_tenant` raise `ConflictError` on duplicate ids;
 `compact_index` and `rebuild_graph` raise `ConflictError` when an

@@ -4,6 +4,14 @@ All notable changes to the `graphann` Python SDK are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.1] - 2026-09-30
+
+### Changed
+
+- Regenerated types from the refreshed spec. `ErrorCode` gains `bad_gateway`
+  and `unprocessable_entity`. `TenantQuotaResponse`, `APIKeyStatusTenantRow`
+  and `APIKeyStatusResponse` fields are now required (no longer `None`).
+
 ## [0.10.0] - 2026-09-30
 
 ### Added

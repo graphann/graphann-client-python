@@ -17,14 +17,14 @@ metrics hooks, and Pydantic v2 models for every payload.
 
 ## Installation
 
-Install v0.10.0 from GitHub in an active virtual environment:
+Install v0.10.1 from GitHub in an active virtual environment:
 
 ```bash
-python -m pip install 'graphann @ git+https://github.com/graphann/graphann-client-python.git@v0.10.0'
+python -m pip install 'graphann @ git+https://github.com/graphann/graphann-client-python.git@v0.10.1'
 ```
 
 Releases are distributed through GitHub, not PyPI. The
-[v0.10.0 release](https://github.com/graphann/graphann-client-python/releases/tag/v0.10.0)
+[v0.10.1 release](https://github.com/graphann/graphann-client-python/releases/tag/v0.10.1)
 also provides a wheel and source distribution.
 
 ## Quickstart
@@ -97,7 +97,7 @@ quota = client.update_tenant_quota("t_abc", 50)   # GB; 0 removes the quota
 print(client.get_tenant_quota("t_abc").used_storage_gb)
 
 status = client.get_api_key_status()              # counts and posture, never keys
-print(status.strict_auth, [(t.tenant_id, t.locked) for t in status.tenants or []])
+print(status.strict_auth, [(t.tenant_id, t.locked) for t in status.tenants])
 
 # Cross-tenant backups, keyset-paginated (server needs --backup-dir).
 cursor = None

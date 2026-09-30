@@ -164,7 +164,6 @@ def test_get_api_key_status(httpx_mock: HTTPXMock) -> None:
     assert s.admin_token_configured is True
     assert s.metrics_public is False
     assert s.tenant_key_enforcement is True
-    assert s.tenants is not None
     assert s.tenants[0].tenant_id == "t_a"
     assert s.tenants[0].active_keys == 3
     assert s.tenants[0].locked is True
@@ -452,9 +451,27 @@ def test_error_code_enum_matches_spec_values() -> None:
         "payload_too_large",
         "insufficient_storage",
         "not_implemented",
+        "bad_gateway",
+        "unprocessable_entity",
     }
     err = M.APIError(code=M.ErrorCode.not_implemented, message="m", details=None)
     assert err.code is M.ErrorCode.not_implemented
+    for value in ("bad_gateway", "unprocessable_entity"):
+        parsed = M.APIError.model_validate({"code": value, "message": "m"})
+        assert parsed.code is M.ErrorCode(value)
+
+
+def test_quota_and_key_status_required_fields() -> None:
+    quota = M.TenantQuotaResponse(max_storage_gb=0, used_storage_gb=0.0)
+    assert quota.max_storage_gb == 0
+    with pytest.raises(PydanticValidationError):
+        M.TenantQuotaResponse.model_validate({"max_storage_gb": 1})
+    with pytest.raises(PydanticValidationError):
+        M.APIKeyStatusTenantRow.model_validate({"tenant_id": "t_a"})
+    with pytest.raises(PydanticValidationError):
+        M.APIKeyStatusResponse.model_validate({"tenants": []})
+    ok = M.APIKeyStatusResponse.model_validate({**KEY_STATUS, "tenants": []})
+    assert ok.tenants == []
 
 
 def test_live_stats_and_upsert_response_new_fields() -> None:
@@ -531,7 +548,6 @@ async def test_async_api_key_status() -> None:
         )
         async with make_async_client() as c:
             s = await c.get_api_key_status()
-    assert s.tenants is not None
     assert s.tenants[0].locked is True
 
 

@@ -36,6 +36,8 @@ class Code(Enum):
     payload_too_large = "payload_too_large"
     insufficient_storage = "insufficient_storage"
     not_implemented = "not_implemented"
+    bad_gateway = "bad_gateway"
+    unprocessable_entity = "unprocessable_entity"
 
 
 class APIError(BaseModel):
@@ -79,11 +81,11 @@ class TenantResponse(BaseModel):
 
 
 class TenantQuotaResponse(BaseModel):
-    max_storage_gb: int | None = Field(
-        None, description="Storage quota in GB. 0 means no quota."
+    max_storage_gb: int = Field(
+        ..., description="Storage quota in GB. 0 means no quota."
     )
-    used_storage_gb: float | None = Field(
-        None, description="Current on-disk usage in GB, refreshed periodically."
+    used_storage_gb: float = Field(
+        ..., description="Current on-disk usage in GB, refreshed periodically."
     )
 
 
@@ -1347,30 +1349,30 @@ class EmbedSpaceAdminResponse(BaseModel):
 
 
 class APIKeyStatusTenantRow(BaseModel):
-    tenant_id: str | None = None
-    tenant_name: str | None = None
-    active_keys: int | None = Field(
-        None, description="Number of active (non-revoked) API keys this tenant holds."
+    tenant_id: str
+    tenant_name: str
+    active_keys: int = Field(
+        ..., description="Number of active (non-revoked) API keys this tenant holds."
     )
-    locked: bool | None = Field(
-        None,
+    locked: bool = Field(
+        ...,
         description="Whether the tenant may be addressed only with one of its own\nkeys (the per-tenant key rule): active_keys > 0 AND the rule's\nkill switch (GRAPHANN_TENANT_KEY_ENFORCEMENT=off) is not set.\n",
     )
 
 
 class APIKeyStatusResponse(BaseModel):
-    tenants: list[APIKeyStatusTenantRow] | None = Field(
-        None,
+    tenants: list[APIKeyStatusTenantRow] = Field(
+        ...,
         description="Scoped to the caller: every tenant for a node admin, only the\ncaller's own tenant for a tenant-authenticated caller, or\nevery tenant except keyed ones for an anonymous caller.\n",
     )
-    strict_auth: bool | None = None
-    admin_token_configured: bool | None = Field(
-        None,
+    strict_auth: bool
+    admin_token_configured: bool = Field(
+        ...,
         description="Whether the node admin token (--admin-token) is set. Never the token itself.",
     )
-    metrics_public: bool | None = None
-    tenant_key_enforcement: bool | None = Field(
-        None, description="False only when GRAPHANN_TENANT_KEY_ENFORCEMENT=off."
+    metrics_public: bool
+    tenant_key_enforcement: bool = Field(
+        ..., description="False only when GRAPHANN_TENANT_KEY_ENFORCEMENT=off."
     )
 
 
