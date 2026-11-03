@@ -17,14 +17,14 @@ metrics hooks, and Pydantic v2 models for every payload.
 
 ## Installation
 
-Install v0.10.1 from GitHub in an active virtual environment:
+Install v0.11.0 from GitHub in an active virtual environment:
 
 ```bash
-python -m pip install 'graphann @ git+https://github.com/graphann/graphann-client-python.git@v0.10.1'
+python -m pip install 'graphann @ git+https://github.com/graphann/graphann-client-python.git@v0.11.0'
 ```
 
 Releases are distributed through GitHub, not PyPI. The
-[v0.10.1 release](https://github.com/graphann/graphann-client-python/releases/tag/v0.10.1)
+[v0.11.0 release](https://github.com/graphann/graphann-client-python/releases/tag/v0.11.0)
 also provides a wheel and source distribution.
 
 ## Quickstart
@@ -36,6 +36,7 @@ with Client(
     base_url="https://api.graphann.com",
     api_key="sk_live_...",
     tenant_id="t_abc",
+    # admin_token="...",  # node admin token, sent as X-GraphANN-Admin-Token
     timeout=30.0,
     max_retries=3,
 ) as client:
@@ -79,6 +80,10 @@ with Client(
 ```python
 # At most 2 chunks per source document; max_per_doc is required with group_by.
 client.search("t_abc", "i_xyz", query="audit", group_by="document", max_per_doc=2)
+
+# Related search from a stored document (no query); hops=2 or 3 walks the graph.
+hits = client.search("t_abc", "i_xyz", related_to="doc-123", hops=2, fanout=10, diversity=0.3)
+# hits[i].path, .support and .direct_score describe how a walk reached each document.
 
 # Per-index chunker override in bytes (set both or neither).
 client.create_index("t_abc", "docs", chunk_size=256, chunk_overlap=32)

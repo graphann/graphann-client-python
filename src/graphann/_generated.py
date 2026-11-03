@@ -146,10 +146,13 @@ class CreateIndexRequest(BaseModel):
     chunk_size: int | None = Field(
         None,
         description="Optional per-index override of the server-wide chunker default\n(512 bytes). Bounded to [64, 8192]; must be supplied together\nwith `chunk_overlap` (both omitted/zero means \"use the server\ndefault\"). Applied the next time this index's LiveIndex is\nopened; does not retroactively rechunk data ingested before the\noverride was set, and survives restarts and compaction.\n\nThe EFFECTIVE chunk size actually used may be smaller than this\nvalue: it is also capped by the configured embedding model's\ntoken limit (e.g. local_onnx's bundled models cap it around 512\nbytes), so no chunk is ever built that the model would silently\ntruncate. This bound is independent of the [64, 8192] range\nchecked here — it depends on which embedding model the index\nuses — so a chunk_size accepted by this validation can still be\nclamped down at chunking time.\n",
+        ge=64,
+        le=8192,
     )
     chunk_overlap: int | None = Field(
         None,
         description="Optional per-index override of the server-wide chunker overlap\ndefault (50 bytes). Must be `>= 0` and strictly less than\n`chunk_size`.\n\nValidated here only against `chunk_size`, not against the\nembedding model's token-limited EFFECTIVE chunk size (see\n`chunk_size` above). The chunker separately caps the overlap it\nactually uses to at most a quarter of the effective chunk size,\nso an overlap that looks valid against a large `chunk_size` can\nstill be reduced once the model's token budget shrinks the\neffective size.\n",
+        ge=0,
     )
 
 
@@ -177,18 +180,22 @@ class UpdateIndexRequest(BaseModel):
     embedding_model: str | None = Field(
         None,
         description='Backend model identifier (e.g. "text-embedding-3-small",\n"intfloat/multilingual-e5-small"). e5-family models get the\nquery:/passage: intent prefixes applied automatically by the\nopenai backend preset.\n',
+        pattern="^[A-Za-z0-9._:/\\-]{1,256}$",
     )
     embedding_endpoint: str | None = Field(
         None,
-        description="Optional override of the backend base URL. SSRF-validated at\nPATCH time (public http/https hosts only) and re-guarded at\nconnect time, so it cannot point at loopback/RFC1918/metadata\nranges.\n",
+        description="Optional override of the backend base URL. SSRF-validated at\nPATCH time (public http/https hosts only) and re-guarded at\nconnect time, so it cannot point at loopback/RFC1918/metadata\nranges, unless the server runs with\n`--allow-private-embedding-endpoints`.\n",
     )
     embedding_dimension: int | None = Field(
         None,
         description="Expected output dimension for the per-index embedding override.",
+        ge=0,
+        le=8192,
     )
     embedding_api_key_env: str | None = Field(
         None,
         description="ENV VAR NAME holding the backend key -- never send the key\nitself in this field.\n",
+        pattern="^[A-Z_][A-Z0-9_]{0,127}$",
     )
 
 
@@ -214,7 +221,7 @@ class IndexInfo(BaseModel):
     updated_at: AwareDatetime | None = None
     last_compacted_at: AwareDatetime | None = Field(
         None,
-        description="Wall-clock time of the most recent successful compaction.\nAbsent when the index has never been compacted (either\ngenuinely fresh, or compacted before this field existed --\ncallers fall back to `created_at` in that case).\n",
+        description="Wall-clock time of the most recent successful compaction. Absent when the index\nwas never compacted (fresh, or compacted before this field existed); callers fall\nback to `created_at` in that case.\n",
     )
     created_by: str | None = Field(
         None, description="User ID of the index's creator, if known."
@@ -535,15 +542,20 @@ class SearchRequest(BaseModel):
         None,
         description="The query vector as base64-encoded little-endian float32,\nthe same encoding accepted on ingest -- an alternative to\n`vector` that is cheaper to decode (query JSON decoding\nmeasured at 17.5% of server CPU under load). Mutually\nexclusive with `vector` -- set one or the other, never both.\n",
     )
-    k: int | None = Field(10, description="Maximum number of results to return.")
+    k: int | None = Field(
+        10,
+        description="Maximum number of results to return. 0 or a negative value means 10; above 10000 returns 400.",
+        le=10000,
+    )
     filter: SearchFilter | None = None
     rerank: bool | None = Field(
         False,
-        description="When true, rescore the top-`candidate_k` HNSW candidates with the\nserver-configured cross-encoder reranker and return the top-`rerank_k`\n(or top-`k` if `rerank_k` is unset) by reranker score. Silently no-op\nwhen the server has no reranker configured (`--reranker-url` unset),\nso flipping this on a non-rerank-aware deployment is safe.\n\nReranking only applies to the text-`query` path. Vector-only\nrequests ignore this flag (no text query to feed the cross-encoder).\n",
+        description="When true, rescore the top-`candidate_k` HNSW candidates with the\nserver-configured cross-encoder reranker and return the top-`rerank_k`\n(or top-`k` if `rerank_k` is unset) by reranker score. Silently no-op\nwhen the server has no reranker configured (none of `--reranker-url`, `--reranker-builtin` or\n`--reranker-onnx-model` set),\nso flipping this on a non-rerank-aware deployment is safe.\n\nReranking only applies to the text-`query` path. Vector-only\nrequests ignore this flag (no text query to feed the cross-encoder).\n",
     )
     candidate_k: int | None = Field(
         None,
         description="Size of the first-stage candidate pool fed to the reranker. Effective\nonly when `rerank=true`. Defaults to `max(4*k, 50)`. Server clamps to\n`[k, 1000]`.\n",
+        le=1000,
     )
     rerank_k: int | None = Field(
         None,
@@ -552,6 +564,8 @@ class SearchRequest(BaseModel):
     ef_search: int | None = Field(
         None,
         description="Per-query HNSW search breadth (candidate list size). 0 (the\ndefault) uses the server default. Clamped to a maximum of\n2000.\n",
+        ge=0,
+        le=2000,
     )
     hybrid: bool | None = Field(
         False,
@@ -565,6 +579,41 @@ class SearchRequest(BaseModel):
         None,
         description="Maximum chunks from the same document allowed in the\nresults. Required (>= 1) when `group_by` is set; an error if\n`group_by` is set and this is unset or less than 1. Ignored\n(no effect, no validation) when `group_by` is unset.\n",
         ge=1,
+    )
+    related_to: str | None = Field(
+        None,
+        description="The external ID of a stored document. When set, the request is a\nrelated search from that document instead of a query: the server\nsums the vectors it holds for the document's live chunks (stored\nvectors for recent writes, decoded codes for compacted rows),\nnormalises the sum and searches from it. Results hold one entry\nper document and never the source itself, whatever its number of\nchunks. No text is embedded. Must not be combined with `query`,\n`vector`, `hybrid`, `rerank` or `group_by` (400); `k` is at most\n100. `filter` and `ef_search` apply as usual, and `filter` applies\nto every hop of a walk. Unknown or deleted document: 404. Not\nsupported on a sharded index (400). Empty (the default) leaves the\nsearch unchanged. The result cache does not apply.\n",
+    )
+    hops: int | None = Field(
+        None,
+        description="Length of a related walk; needs `related_to`. 1 (the default) is\nthe direct related search. With 2 or 3 the server expands the\n`fanout` best documents of each hop, ranks each hop by codes only,\nand scores a path as the product of its hop scores, each clamped\nto [0, 1]. Results are the documents reached at hop 2 or later,\nranked by their best path, with `path`, `support` and\n`direct_score` set, and the response sets `exhaustive`. A walk of\n2 hops runs 1 + `fanout` related searches; one of 3 runs\n1 + 2 * `fanout`.\n",
+        ge=1,
+        le=3,
+    )
+    fanout: int | None = Field(
+        10,
+        description="Documents each hop of a walk expands, and the length of each hop's\nlist. Needs `hops` of 2 or 3.\n",
+        ge=1,
+        le=50,
+    )
+    novel_only: bool | None = Field(
+        False,
+        description="Drop walk results that the source's own related list of its 50\nnearest documents already holds, so only documents reached through\nother documents remain. Needs `hops` of 2 or 3.\n",
+    )
+    diversity: float | None = Field(
+        0,
+        description="Weight of the diverse frontier pick of a walk. Each hop expands\nthe documents with the best path score minus `diversity` times\ntheir largest similarity to the documents it already picked, so\na near-duplicate or a same-template sibling of a picked document\nloses to a distinct one. 0 expands the `fanout` best paths. Needs\n`hops` of 2 or 3.\n",
+        ge=0.0,
+        le=1.0,
+    )
+
+
+class RelatedHop(BaseModel):
+    id: str | None = Field(
+        None, description="External ID of the document this hop reached."
+    )
+    score: float | None = Field(
+        None, description="Similarity of the hop, as a related search scores it."
     )
 
 
@@ -605,12 +654,28 @@ class SearchResult(BaseModel):
         None,
         description="Cross-encoder relevance score, in the reranker's native\nscale (typically roughly -10 to 10 for bge-reranker-v2-m3).\nPresent only when the request set `rerank=true` AND the\nserver applied the reranker successfully. Absent when the\nserver has no reranker, the request didn't ask for rerank,\nor the reranker errored and the server fell back to\nfirst-stage results. Clients that want the post-rerank\norder should sort by `rerank_score` when present and fall\nback to `score` otherwise.\n",
     )
+    path: list[RelatedHop] | None = Field(
+        None,
+        description="Set by a related walk (`hops` of 2 or 3): the best path from the\nsource to this document, the source left out. `score` is then the\nproduct of the path's hop scores.\n",
+    )
+    support: int | None = Field(
+        None,
+        description="Set by a related walk; the number of paths the walk found to this document.",
+    )
+    direct_score: float | None = Field(
+        None,
+        description="Set by a related walk; the similarity of this document to the\nsource itself. A path score well above it marks a relation that a\ndirect related search would rank low.\n",
+    )
     metadata: Metadata | None = Field(
         None, description="Chunk metadata merged with arbitrary user metadata."
     )
 
 
 class SearchResponse(BaseModel):
+    exhaustive: bool | None = Field(
+        None,
+        description="Set by a related walk: true when no path the walk left unexplored\ncan score above its k-th result, so the top k are the best paths\nof the whole walk; false when pruning may have hidden a better\npath.\n",
+    )
     results: list[SearchResult] | None = None
     total: int | None = None
     partial: bool | None = Field(
@@ -621,6 +686,10 @@ class SearchResponse(BaseModel):
     )
     shards_ok: int | None = Field(
         None, description="Shards that returned complete results."
+    )
+    shards_probed: int | None = Field(
+        None,
+        description="Shards the query visited. Lower than shards_total when content routing pruned shards that cannot hold a closer result.",
     )
     degraded_shards: list[str] | None = Field(
         None, description="Identifiers of degraded shards, when present."
@@ -717,10 +786,12 @@ class LiveStatsResponse(BaseModel):
         description="Rebuild advisory: true when base_deleted_fraction exceeds the ~5% threshold. Advisory only -- the server never auto-compacts on it. Always false in the not-loaded fallback.",
     )
     num_chunks: int | None = Field(
-        None, description="Stored chunk count (from metadata)."
+        None,
+        description="Chunk count: the live chunk count of a loaded index, or the stored count from\nmetadata in the fallback.\n",
     )
     num_docs: int | None = Field(
-        None, description="Stored document count (from metadata)."
+        None,
+        description="Document count: the live document count of a loaded index, or the stored count\nfrom metadata in the fallback.\n",
     )
 
 
@@ -777,10 +848,15 @@ class SyncDocumentInput(BaseModel):
 
 
 class SyncDocumentsRequest(BaseModel):
-    user_id: str = Field(..., description="ID of the user performing the sync.")
+    user_id: str = Field(
+        ...,
+        description="ID of the user performing the sync.",
+        pattern="^[a-zA-Z0-9_-]{1,64}$",
+    )
     source_type: str = Field(
         ...,
         description="Integration source type (e.g. `github`, `confluence`, `slack`,\n`gmail`, `gdocs`).\n",
+        pattern="^[a-zA-Z0-9_-]{1,64}$",
     )
     shared: bool | None = Field(
         False,
@@ -806,7 +882,7 @@ class MultiSearchRequest(BaseModel):
     query: str = Field(..., description="Text query for semantic search.")
     k: int | None = Field(
         0,
-        description="Maximum results. 0 (default) returns all relevant results with\nno limit.\n",
+        description="Maximum results. 0 (default), a negative value or a value above 10000 means 10000.\n",
     )
     max_results: int | None = Field(
         None, deprecated=True, description="Deprecated: use `k` instead."
@@ -816,7 +892,9 @@ class MultiSearchRequest(BaseModel):
         description='Filter by source types (e.g. `["github", "slack"]`). Empty\nsearches all discovered sources.\n',
     )
     ef_search: int | None = Field(
-        500, description="Search expansion factor for HNSW traversal."
+        500,
+        description="Search expansion factor for HNSW traversal. 0 or a negative value means 500; above 2000 is clamped to 2000.",
+        le=2000,
     )
     include_text: bool | None = Field(
         False, description="Include chunk text content in results."
@@ -937,6 +1015,9 @@ class JobProgress(BaseModel):
 
 class Kind(Enum):
     reembed = "reembed"
+    compaction = "compaction"
+    backup = "backup"
+    restore = "restore"
 
 
 class Status9(Enum):
@@ -948,7 +1029,10 @@ class Status9(Enum):
 
 class Job(BaseModel):
     job_id: str | None = None
-    kind: Kind | None = None
+    kind: Kind | None = Field(
+        None,
+        description="`reembed` is a hot model switch. `compaction`, `backup` and `restore` are records of\nwork the schedulers and handlers run, listed so they show in the job views.\n",
+    )
     tenant_id: str | None = None
     index_id: str | None = None
     status: Status9 | None = None
@@ -961,7 +1045,7 @@ class Job(BaseModel):
 
 class JobListResponse(BaseModel):
     jobs: list[Job] | None = None
-    total: int | None = None
+    total: int | None = Field(None, description="Number of jobs in this page.")
     next_cursor: str | None = Field(
         None, description="Cursor to pass back as `?cursor=` for the next page."
     )
@@ -1157,7 +1241,8 @@ class LLMSettings(BaseModel):
         description="On read this field is masked (`***` + last four characters).\nOn write a masked sentinel preserves the existing key.\n",
     )
     base_url: str | None = Field(
-        None, description="Optional base URL override. SSRF-validated server-side."
+        None,
+        description="Optional base URL override. SSRF-validated server-side: only\npublic http and https hosts are accepted, whatever the\nembedding-endpoint switches say.\n",
     )
     temperature: float | None = None
     max_tokens: int | None = None
@@ -1230,10 +1315,15 @@ class BatchSearchRequest(BaseModel):
         ...,
         description="Up to 128 independent queries, each valid on its own against `/search`.",
         max_length=128,
+        min_length=1,
     )
 
 
 class BatchSearchResult(BaseModel):
+    exhaustive: bool | None = Field(
+        None,
+        description="As `SearchResponse.exhaustive`, for a related walk in the batch.",
+    )
     results: list[SearchResult] | None = None
     total: int | None = None
     error: str | None = Field(

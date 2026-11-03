@@ -4,6 +4,29 @@ All notable changes to the `graphann` Python SDK are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.0] - 2026-11-03
+
+### Added
+
+- Related search and walks on `search` / `search_full` (sync and async):
+  `related_to`, `hops` (1-3), `fanout` (1-50), `novel_only`, `diversity`
+  (0-1). `related_to` needs no `query` or `vector`. `SearchRequest` carries
+  the same fields, so `batch_search` entries accept them plus
+  `group_by` / `max_per_doc`.
+- `SearchResult.path` (list of new `RelatedHop` models), `support` and
+  `direct_score`; `SearchResponse.exhaustive` and `shards_probed`;
+  `BatchSearchResult.exhaustive`.
+- `admin_token` client option (sync and async), sent as the
+  `X-GraphANN-Admin-Token` header for node-level routes.
+- `tests/test_spec_coverage.py`: fails by operationId when a spec operation
+  has no SDK method call, for both clients.
+
+### Changed
+
+- Regenerated types from the spec (server c1834e3b). Constraint metadata
+  (`k` <= 10000, `candidate_k` <= 1000, `ef_search` <= 2000) and the new
+  job kinds `compaction`, `backup` and `restore`.
+
 ## [0.10.1] - 2026-09-30
 
 ### Changed

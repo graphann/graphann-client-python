@@ -85,6 +85,7 @@ DEFAULT_TIMEOUT: httpx.Timeout = httpx.Timeout(
 DEFAULT_LIMITS: httpx.Limits = httpx.Limits(
     max_connections=20, max_keepalive_connections=10, keepalive_expiry=30.0
 )
+ADMIN_TOKEN_HEADER = "X-GraphANN-Admin-Token"
 DEFAULT_GZIP_THRESHOLD: int = 0  # Request compression requires explicit opt-in.
 
 # Verbs the server's ContentTypeMiddleware gates on ``Content-Type:
@@ -170,6 +171,7 @@ def build_request(
     api_key: str | None,
     tenant_id: str | None,
     user_agent: str,
+    admin_token: str | None = None,
     body: Any = None,
     params: Mapping[str, Any] | None = None,
     extra_headers: Mapping[str, str] | None = None,
@@ -192,6 +194,8 @@ def build_request(
         headers["Authorization"] = f"Bearer {api_key}"
     if tenant_id:
         headers["X-Tenant-ID"] = tenant_id
+    if admin_token:
+        headers[ADMIN_TOKEN_HEADER] = admin_token
     if extra_headers:
         for k, v in extra_headers.items():
             headers[k] = v

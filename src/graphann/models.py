@@ -124,6 +124,7 @@ __all__ = [
     "RebuildGraphResponse",
     "RestoreBackupRequest",
     "RestoreBackupResponse",
+    "RelatedHop",
     "SearchRequest",
     "SearchResponse",
     "SearchResult",
@@ -494,6 +495,23 @@ class SearchRequest(BaseModel):
     group_by: Literal["document"] | None = None
     max_per_doc: int | None = None
 
+    # Related search from a stored document (external ID) instead of a
+    # query; exclusive with query/vector/hybrid/rerank/group_by.
+    related_to: str | None = None
+    # Related walk (needs ``related_to``): ``hops`` 1-3; ``fanout``,
+    # ``novel_only`` and ``diversity`` need ``hops`` of 2 or 3.
+    hops: int | None = Field(default=None, ge=1, le=3)
+    fanout: int | None = Field(default=None, ge=1, le=50)
+    novel_only: bool | None = None
+    diversity: float | None = Field(default=None, ge=0.0, le=1.0)
+
+
+class RelatedHop(_Loose):
+    """One hop of a related-walk path: a document ID and the hop's score."""
+
+    id: str | None = None
+    score: float | None = None
+
 
 class SearchResult(_Loose):
     """One hit in a search response.
@@ -512,6 +530,11 @@ class SearchResult(_Loose):
     score: float = 0.0
     rerank_score: float | None = None
     metadata: Any = None
+    # Set by a related walk (``hops`` of 2 or 3): best path from the source
+    # (source omitted), number of paths found, direct similarity to source.
+    path: list[RelatedHop] | None = None
+    support: int | None = None
+    direct_score: float | None = None
 
 
 class SearchResponse(_Loose):
@@ -534,6 +557,9 @@ class SearchResponse(_Loose):
     shards_ok: int | None = None
     degraded_shards: list[str] | None = None
     rerank_applied: bool | None = None
+    shards_probed: int | None = None
+    # Related walk only: true when no unexplored path can beat the k-th result.
+    exhaustive: bool | None = None
 
 
 # ---------------------------------------------------------------------------

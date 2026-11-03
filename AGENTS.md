@@ -11,7 +11,7 @@ variant returns awaitables and yields async iterators for pagination.
 ## Install
 
 ```bash
-pip install graphann==0.10.1
+pip install graphann==0.11.0
 ```
 
 Requires Python 3.10+, httpx 0.27+, Pydantic 2.5+.
@@ -25,6 +25,7 @@ client = Client(
     base_url="https://api.graphann.com",
     api_key="sk_live_...",   # sent as the X-API-Key header
     tenant_id="t_abc",       # default tenant; methods still take tenant_id explicitly
+    admin_token="...",       # optional node admin token, sent as X-GraphANN-Admin-Token
     timeout=30.0,
     max_retries=3,
 )
@@ -157,6 +158,19 @@ hits = client.search(
         equals={"section": "intro"},          # string equality, all pairs must match
     ),
 )
+```
+
+Related search from a stored document needs no `query`/`vector`. `hops`
+(1-3), `fanout` (1-50), `novel_only` and `diversity` (0-1) shape a walk
+(`hops` of 2 or 3). Walk results carry `path` (list of `RelatedHop`),
+`support` and `direct_score`; `search_full` also returns `exhaustive` and
+`shards_probed`. Not supported on sharded indexes; exclusive with
+`query`, `vector`, `hybrid`, `rerank` and `group_by`.
+
+```python
+resp = client.search_full("t_abc", index.id, related_to="doc-123", hops=2, fanout=10)
+for hit in resp.results:
+    print(hit.id, hit.score, hit.support, hit.direct_score, hit.path)
 ```
 
 ## Bulk ingest with defer_save / bulk + flush

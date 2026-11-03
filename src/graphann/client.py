@@ -64,6 +64,9 @@ class Client:
             still take a ``tenant_id`` argument; this default is a
             convenience for deployments where every request is for the
             same tenant.
+        admin_token: Optional node admin token (server ``--admin-token``).
+            Sent as ``X-GraphANN-Admin-Token``; bypasses tenant checks on
+            node-level routes.
         timeout: Either an ``httpx.Timeout`` instance or ``None`` to use
             the SDK default (5s connect, 30s read/write, 5s pool).
         max_retries: Maximum retry attempts on retriable failures
@@ -86,6 +89,7 @@ class Client:
         base_url: str = "http://localhost:38888",
         api_key: str | None = None,
         tenant_id: str | None = None,
+        admin_token: str | None = None,
         timeout: httpx.Timeout | float | None = None,
         max_retries: int = 3,
         retry_policy: RetryPolicy | None = None,
@@ -100,6 +104,7 @@ class Client:
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.tenant_id = tenant_id
+        self.admin_token = admin_token
         self.user_agent = user_agent or DEFAULT_USER_AGENT
         self.gzip_threshold = gzip_threshold
         self.metrics_hook = metrics_hook
@@ -172,6 +177,7 @@ class Client:
             path,
             api_key=self.api_key,
             tenant_id=tenant_override or self.tenant_id,
+            admin_token=self.admin_token,
             user_agent=self.user_agent,
             body=body,
             params=params,
@@ -811,6 +817,11 @@ class Client:
         hybrid: bool | None = None,
         group_by: Literal["document"] | None = None,
         max_per_doc: int | None = None,
+        related_to: str | None = None,
+        hops: int | None = None,
+        fanout: int | None = None,
+        novel_only: bool | None = None,
+        diversity: float | None = None,
         coalesce: bool = True,
         cache: bool = True,
     ) -> list[M.SearchResult]:
@@ -836,6 +847,11 @@ class Client:
         ``max_per_doc`` (required, ``>= 1``); not supported on sharded
         indexes.
 
+        ``related_to=<external doc ID>`` runs a related search from a stored
+        document (no ``query``/``vector``); ``hops`` (1-3), ``fanout`` (1-50),
+        ``novel_only`` and ``diversity`` (0-1) shape a related walk, whose
+        results carry ``path``, ``support`` and ``direct_score``.
+
         Use :meth:`search_full` to also receive the response envelope
         (sharded-search metadata such as ``partial``).
         """
@@ -854,6 +870,11 @@ class Client:
             hybrid=hybrid,
             group_by=group_by,
             max_per_doc=max_per_doc,
+            related_to=related_to,
+            hops=hops,
+            fanout=fanout,
+            novel_only=novel_only,
+            diversity=diversity,
             coalesce=coalesce,
             cache=cache,
         ).results
@@ -875,6 +896,11 @@ class Client:
         hybrid: bool | None = None,
         group_by: Literal["document"] | None = None,
         max_per_doc: int | None = None,
+        related_to: str | None = None,
+        hops: int | None = None,
+        fanout: int | None = None,
+        novel_only: bool | None = None,
+        diversity: float | None = None,
         coalesce: bool = True,
         cache: bool = True,
     ) -> M.SearchResponse:
@@ -887,9 +913,9 @@ class Client:
         so those fields stay ``None``. Caveat: rerank options are NOT
         applied on the sharded path.
         """
-        if query is None and vector is None and vector_b64 is None:
+        if query is None and vector is None and vector_b64 is None and not related_to:
             raise ValueError(
-                "search requires query, vector, or vector_b64 (query or vector required)"
+                "search requires query, vector, vector_b64 or related_to (query or vector required)"
             )
         body = M.SearchRequest(
             query=query,
@@ -904,6 +930,11 @@ class Client:
             hybrid=hybrid,
             group_by=group_by,
             max_per_doc=max_per_doc,
+            related_to=related_to,
+            hops=hops,
+            fanout=fanout,
+            novel_only=novel_only,
+            diversity=diversity,
         )
         data = self._request(
             "POST",
