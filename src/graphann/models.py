@@ -448,6 +448,9 @@ class SearchFilter(BaseModel):
     # response body; skipping it also skips the per-result zstd
     # decompression of the chunk text store. Off by default.
     omit_text: bool | None = None
+    # Drops the metadata field from every result. Off by default; the server
+    # refuses it with 400 together with group_by or recency.
+    omit_metadata: bool | None = None
 
 
 class SearchRequest(BaseModel):
