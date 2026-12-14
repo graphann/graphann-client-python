@@ -3623,6 +3623,7 @@ components:
           description: Storage quota in GB. 0 means no quota.
         used_storage_gb:
           type: number
+          format: double
           description: Current on-disk usage in GB, refreshed periodically.
 
     UpdateTenantQuotaRequest:
@@ -4628,6 +4629,7 @@ components:
           example: 24h
         weight:
           type: number
+          format: double
           description: The boost for a row of age zero, in score units. It must be positive and finite.
 
     SearchRequest:
@@ -5151,7 +5153,7 @@ components:
             not-loaded fallback where a disk walk isn't performed.
         compression_ratio:
           type: number
-          format: float
+          format: double
           description: >-
             raw_bytes / index_size_bytes (how many times smaller the index is
             than the raw float32 vectors). 0 before anything is persisted.
@@ -5163,7 +5165,7 @@ components:
             fallback.
         base_deleted_fraction:
           type: number
-          format: float
+          format: double
           description: >-
             Rebuild advisory: fraction of the compacted base that is
             tombstoned (base_deleted_chunks / base size). Always 0 in the
@@ -5896,7 +5898,7 @@ components:
             embedding-endpoint switches say.
         temperature:
           type: number
-          format: float
+          format: double
         max_tokens:
           type: integer
 
@@ -5918,7 +5920,7 @@ components:
           type: string
         temperature:
           type: number
-          format: float
+          format: double
         max_tokens:
           type: integer
 

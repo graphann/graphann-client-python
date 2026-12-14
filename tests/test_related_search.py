@@ -76,7 +76,8 @@ def test_search_sends_related_walk_fields() -> None:
         "diversity": 0.3,
         "k": 5,
     }
-    assert "query" not in body and "vector" not in body
+    assert "query" not in body
+    assert "vector" not in body
 
 
 def test_search_without_any_source_still_raises() -> None:
@@ -102,8 +103,11 @@ def test_plain_search_leaves_walk_fields_unset() -> None:
     with _client(cap) as c:
         resp = c.search_full("t1", "i1", query="q")
     hit = resp.results[0]
-    assert hit.path is None and hit.support is None and hit.direct_score is None
-    assert resp.exhaustive is None and resp.shards_probed is None
+    assert hit.path is None
+    assert hit.support is None
+    assert hit.direct_score is None
+    assert resp.exhaustive is None
+    assert resp.shards_probed is None
     assert set(json.loads(cap.requests[0].content)) == {"query", "k"}
 
 

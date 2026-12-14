@@ -377,3 +377,74 @@ async def test_async_create_and_update_index_send_chunker_fields() -> None:
         }
         await c.update_index("t1", "i1", chunker_max_chunks=0)
         assert cap.last_body() == {"chunker_max_chunks": 0}
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"min_score": 0.3, "min_score_on": "score"},
+        {"min_score": 0.0, "min_score_on": "rerank_score"},
+        {"context_budget": {"tokens": 1}},
+        {"context_budget": {"tokens": 32768}},
+    ],
+)
+def test_search_request_accepts_valid_options(kwargs: dict[str, Any]) -> None:
+    M.SearchRequest(query="q", **kwargs)
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"min_score_on": "score"}, "min_score_on requires min_score"),
+        ({"min_score": 0.3}, "requires min_score_on"),
+        ({"min_score": float("nan"), "min_score_on": "score"}, "finite"),
+        ({"min_score": float("inf"), "min_score_on": "score"}, "finite"),
+        ({"context_budget": {"tokens": 0}}, "greater than or equal to 1"),
+        ({"context_budget": {"tokens": 32769}}, "less than or equal to 32768"),
+    ],
+)
+def test_search_request_rejects_invalid_options(
+    kwargs: dict[str, Any], message: str
+) -> None:
+    with pytest.raises(ValidationError, match=message):
+        M.SearchRequest(query="q", **kwargs)
+
+
+def test_invalid_option_is_not_sent_by_search_or_batch() -> None:
+    cap = Capture({"results": [], "total": 0, "responses": []})
+    with _client(cap) as c:
+        with pytest.raises(ValidationError):
+            c.search_full("t1", "i1", query="q", min_score_on="score")
+        with pytest.raises(ValidationError):
+            c.batch_search(
+                "t1", "i1", [{"query": "ok"}, {"query": "q", "min_score": 0.1}]
+            )
+    assert cap.requests == []
+
+
+NULL_RESULTS_PATH = "/v1/orgs/o1/users/u1/search"
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [{"query": "q"}, {"vector": [0.1, 0.2]}, {"related_to": "doc-1"}],
+)
+def test_search_decodes_null_results_as_empty(kwargs: dict[str, Any]) -> None:
+    # Servers before the GRAPH-392 fix send "results": null when nothing matches.
+    cap = Capture({"results": None, "total": 0})
+    with _client(cap) as c:
+        resp = c.search_full("t1", "i1", **kwargs)
+        assert c.search("t1", "i1", **kwargs) == []
+    assert resp.results == []
+    assert resp.total == 0
+
+
+def test_multi_search_decodes_null_results_as_empty() -> None:
+    cap = Capture(
+        {"results": None, "total": 0, "query": "q", "org_id": "o1", "user_id": "u1"}
+    )
+    with _client(cap) as c:
+        resp = c.multi_search("o1", "u1", query="q")
+    assert cap.requests[0].url.path == NULL_RESULTS_PATH
+    assert resp.results == []
+    assert resp.org_id == "o1"

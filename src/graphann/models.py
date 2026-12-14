@@ -16,10 +16,11 @@ duplicated by hand -- see ``_generated.py`` for their field definitions.
 
 from __future__ import annotations
 
+import math
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from ._generated import AdminBackupList as AdminBackupList
 from ._generated import AdminBackupRow as AdminBackupRow
@@ -581,6 +582,21 @@ class SearchRequest(BaseModel):
     # Freshness boost applied to the reranked pool before the cut to k.
     recency: RecencyBoost | None = None
 
+    @model_validator(mode="after")
+    def _check_min_score(self) -> SearchRequest:
+        # Mirrors the server: a threshold names its scale, and a scale needs a threshold.
+        if self.min_score is None:
+            if self.min_score_on is not None:
+                raise ValueError("min_score_on requires min_score")
+            return self
+        if not math.isfinite(self.min_score):
+            raise ValueError("min_score must be a finite number")
+        if self.min_score_on is None:
+            raise ValueError(
+                'min_score requires min_score_on ("score" or "rerank_score")'
+            )
+        return self
+
 
 class RelatedHop(_Loose):
     """One hop of a related-walk path: a document ID and the hop's score."""
@@ -668,6 +684,12 @@ class SearchResponse(_Loose):
     min_score_applied: bool | None = None
     # Set when the request carried ``context_budget``.
     context: ContextInfo | None = None
+
+    # Servers before the GRAPH-392 fix send ``"results": null`` for no hits.
+    @field_validator("results", mode="before")
+    @classmethod
+    def _null_results_as_empty(cls, v: Any) -> Any:
+        return [] if v is None else v
 
 
 # ---------------------------------------------------------------------------
@@ -909,6 +931,12 @@ class MultiSearchResponse(_Loose):
     query: str | None = None
     org_id: str | None = None
     user_id: str | None = None
+
+    # Servers before the GRAPH-392 fix send ``"results": null`` for no hits.
+    @field_validator("results", mode="before")
+    @classmethod
+    def _null_results_as_empty(cls, v: Any) -> Any:
+        return [] if v is None else v
 
 
 class OrgIndexEntry(_Loose):

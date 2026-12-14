@@ -11,7 +11,7 @@ variant returns awaitables and yields async iterators for pagination.
 ## Install
 
 ```bash
-pip install graphann==0.13.0
+pip install graphann==0.14.0
 ```
 
 Requires Python 3.10+, httpx 0.27+, Pydantic 2.5+.
@@ -177,11 +177,42 @@ for hit in resp.results:
 
 Answer-grounding options (each sent only when set):
 
-- `context_budget` returns the passages of the `k`-result pool that fit a token budget (1 to 32768), with exact duplicates dropped. Each kept result gains `tokens` and, for a text query, `cite` (up to 2 best-matching sentences with UTF-8 byte offsets). The response gains `context`. The server returns 400 with `filter.omit_text`, `group_by`, `related_to`, or on a sharded index.
-- `min_score` drops results below a score; `min_score_on` (`score` or `rerank_score`) is required with it. The response gains `answerable` (false when nothing reached the threshold) and `min_score_applied` (false when `rerank_score` was asked but the reranker did not run, so results are unfiltered). `score` is refused with `hybrid`; both are refused with `related_to`.
-- `recency` boosts fresh documents: `weight * 2^(-age/half_life)` is added to the score, where `age` comes from an RFC3339 string in the sidecar `field`. The response sets `recency_applied`. The server returns 400 on a sharded index, in related mode and in a batch.
+- `context_budget` returns the passages of the `k`-result pool that fit a token budget (1 to 32768), with exact duplicates dropped. Each kept result gains `tokens` and, for a text query, `cite` (up to 2 best-matching sentences with UTF-8 byte offsets). The response gains `context`.
+- `min_score` drops results below a score; `min_score_on` (`score` or `rerank_score`) is required with it. The response gains `answerable` (false when nothing reached the threshold) and `min_score_applied` (false when `rerank_score` was asked but the reranker did not run, so results are unfiltered).
+- `recency` boosts fresh documents: `weight * 2^(-age/half_life)` is added to the score, where `age` comes from an RFC3339 string in the sidecar `field`. The response sets `recency_applied`.
 
-Limits: `context_budget.tokens` must be 1 to 32768. A request with `context_budget` or `recency` skips the server's result cache. The `tokens` counts come from the server's tokenizer (`context.token_count_source` says which), not from your model, so leave headroom.
+Options the server refuses together (each row is a 400 from the server source; wire names are shown, and the Go fields are CamelCase):
+
+| Option | Refused with | Rule |
+|---|---|---|
+| `context_budget` | `related_to` | not supported with related search |
+| `context_budget` | `group_by` | cannot be combined |
+| `context_budget` | `filter.omit_text` | needs passage text |
+| `context_budget` | a sharded index | not supported on sharded indexes yet |
+| `context_budget.tokens` | outside 1 to 32768 | must be between 1 and 32768 |
+| `min_score_on` | no `min_score` | requires `min_score` |
+| `min_score` | no `min_score_on`, or a value other than `score` or `rerank_score` | `min_score_on` must be `score` or `rerank_score`; `min_score` must be finite |
+| `min_score_on: "score"` | `hybrid: true` | the hybrid order is RRF, not the order of `score`; use `rerank_score` with `rerank` |
+| `min_score_on: "rerank_score"` | `rerank` not true | requires `rerank=true` |
+| `min_score` | `related_to` | not supported with related search |
+| `recency` | `related_to` | not supported with related search |
+| `recency` | a sharded index | not supported on sharded indexes yet |
+| `recency` | `search/batch` | not supported in a batch; the whole batch gets 400 |
+| `recency` | `filter.omit_metadata` | `omit_metadata` cannot be combined with `recency` |
+| `recency.half_life` | not a positive Go duration | for example `"720h"` |
+| `recency.weight` | not a finite number above 0 | must be positive |
+| `recency.field` | empty | required |
+| `group_by` | a sharded index | not supported on sharded indexes yet |
+| `filter.omit_metadata` | `group_by` | `chunk_count` is reported in the metadata |
+| `search/batch` | a sharded index | send each query to `/search` |
+
+The SDK raises the pydantic `ValidationError` when it builds `SearchRequest` before it sends a request for `min_score_on` without `min_score`, `min_score` without a valid `min_score_on`, a non-finite `min_score`, and `context_budget.tokens` outside 1 to 32768. For a batch, the error names the query index. It does not check the other rows, which need server state.
+
+`recency.half_life` is a Go `time.ParseDuration` string such as `"720h"` or `"90m"`; units are `ns`, `us`, `ms`, `s`, `m` and `h` (there is no day unit). `recency.field` is a key of the document's metadata (the sidecar metadata you ingest) whose value is an RFC3339 timestamp such as `"2026-11-03T00:00:00Z"`. A row whose field is missing or not RFC3339 keeps its score.
+
+`context` (response, set with `context_budget`) has `token_count_source` (`local_tokenizer`, `byte_bound` or `mixed`), `budget`, `tokens_used` (at most `budget`), `candidates` (the pool size), `dropped_duplicates` and `dropped_over_budget`.
+
+Limits: a request with `context_budget` or `recency` skips the server's result cache. The `tokens` counts come from the server's tokenizer (`context.token_count_source` says which), not from your model, so leave headroom.
 
 Compatibility: an older server returns 400 for an option it does not know, because it decodes requests with `DisallowUnknownFields`. The SDKs do not send unset options. The options below need server v4.151.81 or later, the first tag that contains `bb69c00c`.
 

@@ -64,7 +64,8 @@ def make_async_client() -> AsyncClient:
 
 def last_body(httpx_mock: HTTPXMock) -> dict[str, Any]:
     req = httpx_mock.get_requests()[-1]
-    return json.loads(req.content)
+    body: dict[str, Any] = json.loads(req.content)
+    return body
 
 
 # --------------------------------------------------------------------------

@@ -1027,7 +1027,7 @@ class Client:
         ``results``/``total``. Intended for offline/pipeline callers; the
         result cache used by :meth:`search` does not apply here.
 
-        ``recency`` is refused in a batch: the server answers 400 for the whole batch. When an entry has ``error`` set, its ``results`` is null or absent.
+        ``recency`` is refused in a batch: the server answers 400 for the whole batch. When an entry has ``error`` set, its ``results`` is empty.
         """
         payload: list[dict[str, Any]] = []
         for q in queries:
