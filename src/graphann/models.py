@@ -41,6 +41,8 @@ from ._generated import CreateBackupResponse as CreateBackupResponse
 from ._generated import DeleteBackupResponse as DeleteBackupResponse
 from ._generated import EmbedSpaceAdminResponse as EmbedSpaceAdminResponse
 from ._generated import EmbedSpaceIndexRow as EmbedSpaceIndexRow
+from ._generated import ExternalChunkerRequest as ExternalChunkerRequest
+from ._generated import ExternalChunkerResponse as ExternalChunkerResponse
 from ._generated import LicenseAuditEvent as LicenseAuditEvent
 from ._generated import LicenseEntitlements as LicenseEntitlements
 from ._generated import LicenseStatus as LicenseStatus
@@ -72,7 +74,9 @@ __all__ = [
     "BulkDeleteRequest",
     "BulkDeleteResponse",
     "Chunk",
+    "Citation",
     "CleanupOrphansResponse",
+    "CleanupStaleFiles",
     "ClusterHealth",
     "ClusterNode",
     "ClusterNodeList",
@@ -80,6 +84,8 @@ __all__ = [
     "ClusterShardList",
     "CompactAllResponse",
     "CompactAllSkipped",
+    "ContextBudget",
+    "ContextInfo",
     "CreateApiKeyRequest",
     "CreateBackupResponse",
     "CreateIndexRequest",
@@ -93,6 +99,8 @@ __all__ = [
     "EmbedSpaceAdminResponse",
     "EmbedSpaceIndexRow",
     "ErrorCode",
+    "ExternalChunkerRequest",
+    "ExternalChunkerResponse",
     "FlushResponse",
     "GCResponse",
     "Health",
@@ -122,9 +130,10 @@ __all__ = [
     "PendingStatus",
     "ProcessPendingResponse",
     "RebuildGraphResponse",
+    "RecencyBoost",
+    "RelatedHop",
     "RestoreBackupRequest",
     "RestoreBackupResponse",
-    "RelatedHop",
     "SearchRequest",
     "SearchResponse",
     "SearchResult",
@@ -238,6 +247,15 @@ class Index(_Loose):
     embedding_endpoint: str | None = None
     embedding_dimension: int | None = None
     embedding_api_key_env: str | None = None
+    # Per-index reranker; absent for an index on the server-wide reranker.
+    reranker_url: str | None = None
+    reranker_model: str | None = None
+    reranker_api_key_env: str | None = None
+    # Per-index external chunker; absent for the in-process chunker.
+    chunker_url: str | None = None
+    chunker_api_key_env: str | None = None
+    chunker_timeout_ms: int | None = None
+    chunker_max_chunks: int | None = None
 
 
 class IndexList(_Loose):
@@ -259,6 +277,18 @@ class CreateIndexRequest(BaseModel):
     # 0 <= chunk_overlap < chunk_size. Set both or neither.
     chunk_size: int | None = None
     chunk_overlap: int | None = None
+    # Per-index reranker (llama.cpp-compatible /v1/rerank endpoint); needs the
+    # admin role. ``*_api_key_env`` is an ENV VAR NAME, never the key.
+    reranker_url: str | None = None
+    reranker_model: str | None = None
+    reranker_api_key_env: str | None = None
+    # Per-index external chunker called at ingest (wire contract:
+    # ExternalChunkerRequest / ExternalChunkerResponse). Timeout is in
+    # milliseconds (0-120000, 0 = 10000); max chunks 0-100000 (0 = 2000).
+    chunker_url: str | None = None
+    chunker_api_key_env: str | None = None
+    chunker_timeout_ms: int | None = Field(default=None, ge=0, le=120000)
+    chunker_max_chunks: int | None = Field(default=None, ge=0, le=100000)
 
 
 class UpdateIndexRequest(BaseModel):
@@ -280,6 +310,15 @@ class UpdateIndexRequest(BaseModel):
     embedding_dimension: int | None = None
     # ENV VAR NAME holding the backend key -- never the key itself.
     embedding_api_key_env: str | None = None
+    # Reranker / chunker groups as in CreateIndexRequest; "" for reranker_url
+    # or chunker_url clears the whole group. Needs the admin role.
+    reranker_url: str | None = None
+    reranker_model: str | None = None
+    reranker_api_key_env: str | None = None
+    chunker_url: str | None = None
+    chunker_api_key_env: str | None = None
+    chunker_timeout_ms: int | None = Field(default=None, ge=0, le=120000)
+    chunker_max_chunks: int | None = Field(default=None, ge=0, le=100000)
 
 
 class IndexStatus(_Loose):
@@ -441,6 +480,9 @@ class SearchFilter(BaseModel):
 
     repo_ids: list[str] | None = None
     exclude_external_ids: list[str] | None = None
+    # Exact match per key, or an operator object whose keys all start with
+    # "$" ($eq, $ne, $gt, $gte, $lt, $lte, $in, $nin, $exists), e.g.
+    # {"at": {"$gte": "2026-11-03T00:00:00Z"}, "severity": {"$in": [3, 4]}}.
     metadata_filter: dict[str, Any] | None = None
     # Generic metadata pre-filter: every key/value pair must match (string equality).
     equals: dict[str, str] | None = None
@@ -451,6 +493,27 @@ class SearchFilter(BaseModel):
     # Drops the metadata field from every result. Off by default; the server
     # refuses it with 400 together with group_by or recency.
     omit_metadata: bool | None = None
+
+
+class ContextBudget(BaseModel):
+    """Token budget for ``context_budget`` (1-32768)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    tokens: int = Field(ge=1, le=32768)
+
+
+class RecencyBoost(BaseModel):
+    """Freshness boost: ``weight * 2^(-age/half_life)`` added to the score."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # Sidecar metadata key that holds an RFC3339 timestamp.
+    field: str
+    # Go duration such as "24h"; must be positive.
+    half_life: str
+    # Boost for a row of age zero, in score units; must be positive.
+    weight: float
 
 
 class SearchRequest(BaseModel):
@@ -508,12 +571,41 @@ class SearchRequest(BaseModel):
     novel_only: bool | None = None
     diversity: float | None = Field(default=None, ge=0.0, le=1.0)
 
+    # Return the passages of the k-result pool that fit a token budget, with
+    # duplicates dropped and citations added. Unset keeps the legacy response.
+    context_budget: ContextBudget | None = None
+    # Drop results whose ``min_score_on`` score is below ``min_score``.
+    # ``min_score_on`` is required with it and has no default.
+    min_score: float | None = None
+    min_score_on: Literal["score", "rerank_score"] | None = None
+    # Freshness boost applied to the reranked pool before the cut to k.
+    recency: RecencyBoost | None = None
+
 
 class RelatedHop(_Loose):
     """One hop of a related-walk path: a document ID and the hop's score."""
 
     id: str | None = None
     score: float | None = None
+
+
+class Citation(_Loose):
+    """A best-matching sentence of a passage; offsets are UTF-8 bytes."""
+
+    text: str = ""
+    start: int = 0
+    end: int = 0
+
+
+class ContextInfo(_Loose):
+    """How a ``context_budget`` was spent."""
+
+    token_count_source: str = ""
+    budget: int = 0
+    tokens_used: int = 0
+    candidates: int = 0
+    dropped_duplicates: int = 0
+    dropped_over_budget: int = 0
 
 
 class SearchResult(_Loose):
@@ -538,6 +630,10 @@ class SearchResult(_Loose):
     path: list[RelatedHop] | None = None
     support: int | None = None
     direct_score: float | None = None
+    # Set with ``context_budget``: token count of ``text`` and up to 2
+    # best-matching sentences (text query only).
+    tokens: int | None = None
+    cite: list[Citation] | None = None
 
 
 class SearchResponse(_Loose):
@@ -563,6 +659,15 @@ class SearchResponse(_Loose):
     shards_probed: int | None = None
     # Related walk only: true when no unexplored path can beat the k-th result.
     exhaustive: bool | None = None
+    # Set only when the request carried ``recency``.
+    recency_applied: bool | None = None
+    # Set only when the request carried ``min_score``. ``answerable`` is False
+    # when no result reached the threshold; ``min_score_applied`` is False when
+    # ``min_score_on`` was ``rerank_score`` and the reranker did not run.
+    answerable: bool | None = None
+    min_score_applied: bool | None = None
+    # Set when the request carried ``context_budget``.
+    context: ContextInfo | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -623,6 +728,16 @@ class ProcessPendingResponse(_Loose):
     chunk_ids: list[str] = Field(default_factory=list)
 
 
+class CleanupStaleFiles(_Loose):
+    """Result of the stale ``.part`` / temporary file sweep."""
+
+    removed: list[str] = Field(default_factory=list)
+    freed_bytes: int = 0
+    failed: int = 0
+    protected: int = 0
+    error: str | None = None
+
+
 class CleanupOrphansResponse(_Loose):
     """Body returned by ``POST /v1/admin/cleanup-orphans``.
 
@@ -636,6 +751,8 @@ class CleanupOrphansResponse(_Loose):
     freed_bytes: int = 0
     min_age: str = ""
     dry_run: bool = False
+    # Present only when the stale-file sweep ran.
+    stale_files: CleanupStaleFiles | None = None
 
 
 class GCResponse(_Loose):

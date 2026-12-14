@@ -351,6 +351,13 @@ class AsyncClient:
         approximate: bool | None = None,
         chunk_size: int | None = None,
         chunk_overlap: int | None = None,
+        reranker_url: str | None = None,
+        reranker_model: str | None = None,
+        reranker_api_key_env: str | None = None,
+        chunker_url: str | None = None,
+        chunker_api_key_env: str | None = None,
+        chunker_timeout_ms: int | None = None,
+        chunker_max_chunks: int | None = None,
     ) -> M.Index:
         """``POST /v1/tenants/{tenantID}/indexes``. See
         :meth:`graphann.client.Client.create_index`."""
@@ -363,6 +370,13 @@ class AsyncClient:
                 approximate=approximate,
                 chunk_size=chunk_size,
                 chunk_overlap=chunk_overlap,
+                reranker_url=reranker_url,
+                reranker_model=reranker_model,
+                reranker_api_key_env=reranker_api_key_env,
+                chunker_url=chunker_url,
+                chunker_api_key_env=chunker_api_key_env,
+                chunker_timeout_ms=chunker_timeout_ms,
+                chunker_max_chunks=chunker_max_chunks,
             )
         )
         data = await self._request(
@@ -391,6 +405,13 @@ class AsyncClient:
         embedding_endpoint: str | None = None,
         embedding_dimension: int | None = None,
         embedding_api_key_env: str | None = None,
+        reranker_url: str | None = None,
+        reranker_model: str | None = None,
+        reranker_api_key_env: str | None = None,
+        chunker_url: str | None = None,
+        chunker_api_key_env: str | None = None,
+        chunker_timeout_ms: int | None = None,
+        chunker_max_chunks: int | None = None,
     ) -> M.Index:
         """``PATCH .../indexes/{indexID}`` — partial merge.
 
@@ -408,6 +429,13 @@ class AsyncClient:
                 embedding_endpoint=embedding_endpoint,
                 embedding_dimension=embedding_dimension,
                 embedding_api_key_env=embedding_api_key_env,
+                reranker_url=reranker_url,
+                reranker_model=reranker_model,
+                reranker_api_key_env=reranker_api_key_env,
+                chunker_url=chunker_url,
+                chunker_api_key_env=chunker_api_key_env,
+                chunker_timeout_ms=chunker_timeout_ms,
+                chunker_max_chunks=chunker_max_chunks,
             )
         )
         data = await self._request(
@@ -630,6 +658,7 @@ class AsyncClient:
         self,
         min_age: str = "",
         dry_run: bool = False,
+        stale_files: bool | None = None,
     ) -> M.CleanupOrphansResponse:
         """``POST /v1/admin/cleanup-orphans`` — admin only.
 
@@ -641,6 +670,8 @@ class AsyncClient:
             params["min_age"] = min_age
         if dry_run:
             params["dry_run"] = "true"
+        if stale_files is not None:
+            params["stale_files"] = "true" if stale_files else "false"
         data = await self._request(
             "POST", "/v1/admin/cleanup-orphans", params=params or None
         )
@@ -718,6 +749,10 @@ class AsyncClient:
         fanout: int | None = None,
         novel_only: bool | None = None,
         diversity: float | None = None,
+        context_budget: M.ContextBudget | dict[str, Any] | None = None,
+        min_score: float | None = None,
+        min_score_on: Literal["score", "rerank_score"] | None = None,
+        recency: M.RecencyBoost | dict[str, Any] | None = None,
         coalesce: bool = True,
         cache: bool = True,
     ) -> list[M.SearchResult]:
@@ -755,6 +790,10 @@ class AsyncClient:
             fanout=fanout,
             novel_only=novel_only,
             diversity=diversity,
+            context_budget=context_budget,
+            min_score=min_score,
+            min_score_on=min_score_on,
+            recency=recency,
             coalesce=coalesce,
             cache=cache,
         )
@@ -782,6 +821,10 @@ class AsyncClient:
         fanout: int | None = None,
         novel_only: bool | None = None,
         diversity: float | None = None,
+        context_budget: M.ContextBudget | dict[str, Any] | None = None,
+        min_score: float | None = None,
+        min_score_on: Literal["score", "rerank_score"] | None = None,
+        recency: M.RecencyBoost | dict[str, Any] | None = None,
         coalesce: bool = True,
         cache: bool = True,
     ) -> M.SearchResponse:
@@ -814,6 +857,10 @@ class AsyncClient:
             fanout=fanout,
             novel_only=novel_only,
             diversity=diversity,
+            context_budget=_coerce(M.ContextBudget, context_budget),
+            min_score=min_score,
+            min_score_on=min_score_on,
+            recency=_coerce(M.RecencyBoost, recency),
         )
         data = await self._request(
             "POST",
@@ -832,7 +879,12 @@ class AsyncClient:
         queries: Iterable[M.SearchRequest | dict[str, Any]],
     ) -> M.BatchSearchResponse:
         """``POST .../search/batch``. See
-        :meth:`graphann.client.Client.batch_search`."""
+        :meth:`graphann.client.Client.batch_search`.
+
+        ``recency`` is refused in a batch: the server answers 400 for the
+        whole batch. When an entry has ``error`` set, its ``results`` is
+        null or absent.
+        """
         payload: list[dict[str, Any]] = []
         for q in queries:
             if isinstance(q, M.SearchRequest):
@@ -1232,6 +1284,14 @@ class AsyncClient:
             f"/v1/tenants/{tenant_id}/backups/{quote(backup_id, safe='')}",
         )
         return self._validate(M.DeleteBackupResponse, data)
+
+
+def _coerce(model: type[T], value: T | dict[str, Any] | None) -> T | None:
+    if value is None:
+        return None
+    if isinstance(value, model):
+        return value
+    return model.model_validate(value)
 
 
 def _coerce_filter(

@@ -154,6 +154,40 @@ class CreateIndexRequest(BaseModel):
         description="Optional per-index override of the server-wide chunker overlap\ndefault (50 bytes). Must be `>= 0` and strictly less than\n`chunk_size`.\n\nValidated here only against `chunk_size`, not against the\nembedding model's token-limited EFFECTIVE chunk size (see\n`chunk_size` above). The chunker separately caps the overlap it\nactually uses to at most a quarter of the effective chunk size,\nso an overlap that looks valid against a large `chunk_size` can\nstill be reduced once the model's token budget shrinks the\neffective size.\n",
         ge=0,
     )
+    reranker_url: str | None = Field(
+        None,
+        description="Per-index cross-encoder reranker, a llama.cpp-compatible\n`/v1/rerank` endpoint. When set, searches on this index with\n`rerank=true` use it instead of the server-wide `--reranker-url`.\nMust be an `http` or `https` URL with a host, at most 2048 bytes.\nThe URL is operator-provided and is not restricted to public\naddresses. Logs show it without credentials, query or fragment.\nEmpty (the default) uses the server-wide reranker. Creating or\nchanging it needs the admin role.\n",
+    )
+    reranker_model: str | None = Field(
+        None,
+        description="Model name sent in the reranker request body. Requires `reranker_url`. At most 256 bytes.",
+    )
+    reranker_api_key_env: str | None = Field(
+        None,
+        description="ENV VAR NAME holding the reranker bearer key, sent as\n`Authorization: Bearer <value>`. Never send the key itself. The\nsame name rules and `--embedding-key-env-allowlist` policy as\n`embedding_api_key_env` apply. Requires `reranker_url`. A named\nvariable that is empty at search time counts as a rerank failure.\n",
+        pattern="^[A-Z_][A-Z0-9_]{0,127}$",
+    )
+    chunker_url: str | None = Field(
+        None,
+        description="Per-index external chunker. When set, ingest posts each document\nto this URL instead of using the in-process chunker (wire\ncontract: `ExternalChunkerRequest`, `ExternalChunkerResponse`).\nSame URL rules as `reranker_url`. `chunk_size` and\n`chunk_overlap` are sent as hints. A failed call fails the whole\ningest request with `502`; the server never falls back to the\nin-process chunker. Empty (the default) keeps the in-process\nchunker. Not replicated by `--raft`: set it on every node.\n",
+    )
+    chunker_api_key_env: str | None = Field(
+        None,
+        description="ENV VAR NAME holding the chunker bearer key. Same rules as `reranker_api_key_env`. Requires `chunker_url`.",
+        pattern="^[A-Z_][A-Z0-9_]{0,127}$",
+    )
+    chunker_timeout_ms: int | None = Field(
+        None,
+        description="Total timeout of one chunker call in milliseconds. 0 means 10000. Requires `chunker_url`.",
+        ge=0,
+        le=120000,
+    )
+    chunker_max_chunks: int | None = Field(
+        None,
+        description="Largest number of chunks one document may yield. More is an error. 0 means 2000. Requires `chunker_url`.",
+        ge=0,
+        le=100000,
+    )
 
 
 class EmbeddingBackend(Enum):
@@ -196,6 +230,40 @@ class UpdateIndexRequest(BaseModel):
         None,
         description="ENV VAR NAME holding the backend key -- never send the key\nitself in this field.\n",
         pattern="^[A-Z_][A-Z0-9_]{0,127}$",
+    )
+    reranker_url: str | None = Field(
+        None,
+        description="Per-index cross-encoder reranker, a llama.cpp-compatible\n`/v1/rerank` endpoint. When set, searches on this index with\n`rerank=true` use it instead of the server-wide `--reranker-url`.\nMust be an `http` or `https` URL with a host, at most 2048 bytes.\nThe URL is operator-provided and is not restricted to public\naddresses. Logs show it without credentials, query or fragment.\nSet to an empty string to clear the whole\nreranker group. Empty (the default) uses the server-wide reranker. Setting any of these\nfields needs the admin role.\n",
+    )
+    reranker_model: str | None = Field(
+        None,
+        description="Model name sent in the reranker request body. Requires `reranker_url`. At most 256 bytes.",
+    )
+    reranker_api_key_env: str | None = Field(
+        None,
+        description="ENV VAR NAME holding the reranker bearer key, sent as\n`Authorization: Bearer <value>`. Never send the key itself. The\nsame name rules and `--embedding-key-env-allowlist` policy as\n`embedding_api_key_env` apply. Requires `reranker_url`. A named\nvariable that is empty at search time counts as a rerank failure.\n",
+        pattern="^[A-Z_][A-Z0-9_]{0,127}$",
+    )
+    chunker_url: str | None = Field(
+        None,
+        description="Per-index external chunker. When set, ingest posts each document\nto this URL instead of using the in-process chunker (wire\ncontract: `ExternalChunkerRequest`, `ExternalChunkerResponse`).\nSame URL rules as `reranker_url`. `chunk_size` and\n`chunk_overlap` are sent as hints. A failed call fails the whole\ningest request with `502`; the server never falls back to the\nin-process chunker. Set to an empty string to clear the whole\nchunker group. Empty (the default) keeps the in-process chunker. Not replicated by `--raft`: set it on every node.\n",
+    )
+    chunker_api_key_env: str | None = Field(
+        None,
+        description="ENV VAR NAME holding the chunker bearer key. Same rules as `reranker_api_key_env`. Requires `chunker_url`.",
+        pattern="^[A-Z_][A-Z0-9_]{0,127}$",
+    )
+    chunker_timeout_ms: int | None = Field(
+        None,
+        description="Total timeout of one chunker call in milliseconds. 0 means 10000. Requires `chunker_url`.",
+        ge=0,
+        le=120000,
+    )
+    chunker_max_chunks: int | None = Field(
+        None,
+        description="Largest number of chunks one document may yield. More is an error. 0 means 2000. Requires `chunker_url`.",
+        ge=0,
+        le=100000,
     )
 
 
@@ -271,6 +339,56 @@ class IndexInfo(BaseModel):
         None,
         description="ENV VAR NAME holding the per-index embedding backend key, if set.",
     )
+    reranker_url: str | None = Field(
+        None,
+        description="Per-index reranker URL, if set. Absent for an index on the server-wide reranker. See `CreateIndexRequest.reranker_url`.",
+    )
+    reranker_model: str | None = Field(
+        None, description="Per-index reranker model name, if set."
+    )
+    reranker_api_key_env: str | None = Field(
+        None, description="ENV VAR NAME holding the per-index reranker key, if set."
+    )
+    chunker_url: str | None = Field(
+        None,
+        description="Per-index external chunker URL, if set. Absent for an index on the in-process chunker. See `CreateIndexRequest.chunker_url`.",
+    )
+    chunker_api_key_env: str | None = Field(
+        None, description="ENV VAR NAME holding the external chunker key, if set."
+    )
+    chunker_timeout_ms: int | None = Field(
+        None, description="Chunker call timeout in milliseconds. Absent means 10000."
+    )
+    chunker_max_chunks: int | None = Field(
+        None, description="Largest chunk count per document. Absent means 2000."
+    )
+
+
+class ExternalChunkerRequest(BaseModel):
+    text: str = Field(..., description="The document text.")
+    chunk_size: int = Field(
+        ..., description="The index's `chunk_size` (hint). 0 when the index sets none."
+    )
+    chunk_overlap: int = Field(
+        ...,
+        description="The index's `chunk_overlap` (hint). 0 when the index sets none.",
+    )
+
+
+class Chunk(BaseModel):
+    text: str = Field(..., description="Chunk text. Must not be empty.")
+    start: int | None = Field(
+        None,
+        description="Optional start offset in the document. Stored as given, 0 when absent.",
+    )
+    end: int | None = Field(
+        None,
+        description="Optional end offset in the document. Stored as given, 0 when absent.",
+    )
+
+
+class ExternalChunkerResponse(BaseModel):
+    chunks: list[Chunk]
 
 
 class EmbedSpaceState(Enum):
@@ -528,7 +646,22 @@ class SearchFilter(BaseModel):
     )
     metadata_filter: dict[str, Any] | None = Field(
         None,
-        description="Requires each key/value to match the chunk's sidecar\nmetadata exactly. Keys absent from the chunk's sidecar fail\nthe filter. Empty/absent map disables this filter.\n",
+        description='Requires each key to match the chunk\'s sidecar metadata.\nKeys absent from the chunk\'s sidecar fail the filter, except\nunder `$exists: false` and `$nin`. Empty/absent map disables\nthis filter. All keys, and all operators of one key, AND.\n\nA value is an exact match unless it is an object whose keys\nall start with `$`. That object is an operator object with\nthe operators `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`,\n`$in`, `$nin` and `$exists`. Example:\n`{"at": {"$gte": "2026-11-03T00:00:00Z"}, "severity": {"$in": [3, 4]}}`.\n\nComparison is type strict, with no coercion between numbers\nand strings. A number operand matches numbers only. A string\noperand that parses as RFC3339 matches stored strings that\nparse as RFC3339, as instants, so offsets and fractions\ncompare correctly. Any other string operand compares bytes\nagainst stored strings. `$in` and `$nin` take up to 64\nscalars and match scalar stored values only. `$ne` needs the\nkey to be present. `$eq` and `$ne` accept any JSON value.\n\nAn invalid operator returns 400: an unknown `$` name, an\nobject that mixes `$` keys with other keys, a bool, null,\nlist or object operand to an ordered operator, a non-list\n`$in`, a list over 64 entries, or a non-bool `$exists`. A\nliteral object value whose keys all start with `$` cannot be\nmatched exactly. Requests without operator objects behave as\nbefore. On a sharded index an operator filter needs every data\nnode at filter revision 2. The coordinator discards the rows\nof a node without it.\n',
+    )
+
+
+class RecencyBoost(BaseModel):
+    field: str = Field(
+        ..., description="Sidecar metadata key that holds an RFC3339 timestamp."
+    )
+    half_life: str = Field(
+        ...,
+        description="A Go duration such as `24h`. It must be positive.",
+        examples=["24h"],
+    )
+    weight: float = Field(
+        ...,
+        description="The boost for a row of age zero, in score units. It must be positive and finite.",
     )
 
 
@@ -536,80 +669,9 @@ class GroupBy(Enum):
     document = "document"
 
 
-class SearchRequest(BaseModel):
-    query: str | None = Field(None, description="Text query for semantic search.")
-    vector: list[float] | None = Field(
-        None,
-        description="Raw embedding vector for nearest-neighbor search. Mutually\nexclusive with `vector_b64` -- set one or the other, never\nboth.\n",
-    )
-    vector_b64: str | None = Field(
-        None,
-        description="The query vector as base64-encoded little-endian float32,\nthe same encoding accepted on ingest -- an alternative to\n`vector` that is cheaper to decode (query JSON decoding\nmeasured at 17.5% of server CPU under load). Mutually\nexclusive with `vector` -- set one or the other, never both.\n",
-    )
-    k: int | None = Field(
-        10,
-        description="Maximum number of results to return. 0 or a negative value means 10; above 10000 returns 400.",
-        le=10000,
-    )
-    filter: SearchFilter | None = None
-    rerank: bool | None = Field(
-        False,
-        description="When true, rescore the top-`candidate_k` HNSW candidates with the\nserver-configured cross-encoder reranker and return the top-`rerank_k`\n(or top-`k` if `rerank_k` is unset) by reranker score. Silently no-op\nwhen the server has no reranker configured (none of `--reranker-url`, `--reranker-builtin` or\n`--reranker-onnx-model` set),\nso flipping this on a non-rerank-aware deployment is safe.\n\nReranking only applies to the text-`query` path. Vector-only\nrequests ignore this flag (no text query to feed the cross-encoder).\n",
-    )
-    candidate_k: int | None = Field(
-        None,
-        description="Size of the first-stage candidate pool fed to the reranker. Effective\nonly when `rerank=true`. Defaults to `max(4*k, 50)`. Server clamps to\n`[k, 1000]`.\n",
-        le=1000,
-    )
-    rerank_k: int | None = Field(
-        None,
-        description="Number of results to return AFTER reranking. Effective only when\n`rerank=true`. Defaults to `k`.\n",
-    )
-    ef_search: int | None = Field(
-        None,
-        description="Per-query HNSW search breadth (candidate list size). 0 (the\ndefault) uses the server default. Clamped to a maximum of\n2000.\n",
-        ge=0,
-        le=2000,
-    )
-    hybrid: bool | None = Field(
-        False,
-        description="Fuses the dense (semantic) results with a BM25 lexical\nranking via Reciprocal Rank Fusion (RRF), so rare-token /\nkeyword matches surface alongside semantic ones. Applies to\ntext `query` searches only -- ignored for vector-only\nrequests. Default false = dense-only. Safe to flip: falls\nback to dense-only results if the lexical index can't be\nbuilt.\n",
-    )
-    group_by: GroupBy | None = Field(
-        None,
-        description="Collapses results so no more than `max_per_doc` chunks from\nthe same source document appear in the response -- a\ndocument chunked into many pieces can otherwise flood top-k\nwith near-duplicate chunks and crowd out other relevant\ndocuments. Grouped by each result's own `id` (the document's\nclient-provided external ID, shared by every chunk of one\ndocument on every ingest path), not by the internal\n`document_id` in `metadata`. Only `\"document\"` is supported.\nUnset (the default) is dense-only, byte-identical to the\npre-`group_by` behavior. Requires `max_per_doc` to also be\nset. Not currently supported on a sharded index -- returns\n400.\n",
-    )
-    max_per_doc: int | None = Field(
-        None,
-        description="Maximum chunks from the same document allowed in the\nresults. Required (>= 1) when `group_by` is set; an error if\n`group_by` is set and this is unset or less than 1. Ignored\n(no effect, no validation) when `group_by` is unset.\n",
-        ge=1,
-    )
-    related_to: str | None = Field(
-        None,
-        description="The external ID of a stored document. When set, the request is a\nrelated search from that document instead of a query: the server\nsums the vectors it holds for the document's live chunks (stored\nvectors for recent writes, decoded codes for compacted rows),\nnormalises the sum and searches from it. Results hold one entry\nper document and never the source itself, whatever its number of\nchunks. No text is embedded. Must not be combined with `query`,\n`vector`, `hybrid`, `rerank` or `group_by` (400); `k` is at most\n100. `filter` and `ef_search` apply as usual, and `filter` applies\nto every hop of a walk. Unknown or deleted document: 404. Not\nsupported on a sharded index (400). Empty (the default) leaves the\nsearch unchanged. The result cache does not apply.\n",
-    )
-    hops: int | None = Field(
-        None,
-        description="Length of a related walk; needs `related_to`. 1 (the default) is\nthe direct related search. With 2 or 3 the server expands the\n`fanout` best documents of each hop, ranks each hop by codes only,\nand scores a path as the product of its hop scores, each clamped\nto [0, 1]. Results are the documents reached at hop 2 or later,\nranked by their best path, with `path`, `support` and\n`direct_score` set, and the response sets `exhaustive`. A walk of\n2 hops runs 1 + `fanout` related searches; one of 3 runs\n1 + 2 * `fanout`.\n",
-        ge=1,
-        le=3,
-    )
-    fanout: int | None = Field(
-        10,
-        description="Documents each hop of a walk expands, and the length of each hop's\nlist. Needs `hops` of 2 or 3.\n",
-        ge=1,
-        le=50,
-    )
-    novel_only: bool | None = Field(
-        False,
-        description="Drop walk results that the source's own related list of its 50\nnearest documents already holds, so only documents reached through\nother documents remain. Needs `hops` of 2 or 3.\n",
-    )
-    diversity: float | None = Field(
-        0,
-        description="Weight of the diverse frontier pick of a walk. Each hop expands\nthe documents with the best path score minus `diversity` times\ntheir largest similarity to the documents it already picked, so\na near-duplicate or a same-template sibling of a picked document\nloses to a distinct one. 0 expands the `fanout` best paths. Needs\n`hops` of 2 or 3.\n",
-        ge=0.0,
-        le=1.0,
-    )
+class MinScoreOn(Enum):
+    score = "score"
+    rerank_score = "rerank_score"
 
 
 class RelatedHop(BaseModel):
@@ -618,6 +680,49 @@ class RelatedHop(BaseModel):
     )
     score: float | None = Field(
         None, description="Similarity of the hop, as a related search scores it."
+    )
+
+
+class ContextBudget(BaseModel):
+    tokens: int = Field(..., description="The token budget.", ge=1, le=32768)
+
+
+class Citation(BaseModel):
+    text: str = Field(
+        ...,
+        description="The cited sentence, equal to the bytes `[start, end)` of the passage `text`.",
+    )
+    start: int = Field(
+        ...,
+        description="UTF-8 byte offset of the sentence start in the passage `text`, on a code point boundary.",
+    )
+    end: int = Field(
+        ..., description="UTF-8 byte offset of the sentence end, exclusive."
+    )
+
+
+class TokenCountSource(Enum):
+    local_tokenizer = "local_tokenizer"
+    byte_bound = "byte_bound"
+    mixed = "mixed"
+
+
+class ContextInfo(BaseModel):
+    token_count_source: TokenCountSource = Field(
+        ...,
+        description="`local_tokenizer` counts in the vocabulary of the index's bundled\nembedding model (an index with its own vectors never uses it).\n`byte_bound` uses the text length in bytes, an upper bound for any\ntokenizer that spends at least one byte per token. `mixed` is both.\nA `local_tokenizer` count is not the count of the client's own model.\n",
+    )
+    budget: int
+    tokens_used: int = Field(
+        ..., description="Sum of `tokens` over the returned results; at most `budget`."
+    )
+    candidates: int = Field(
+        ..., description="Size of the pool the budget was applied to."
+    )
+    dropped_duplicates: int
+    dropped_over_budget: int = Field(
+        ...,
+        description="Passages skipped because they did not fit the budget left at their turn.",
     )
 
 
@@ -660,11 +765,19 @@ class SearchResult(BaseModel):
     )
     path: list[RelatedHop] | None = Field(
         None,
-        description="Set by a related walk (`hops` of 2 or 3): the best path from the\nsource to this document, the source left out. `score` is then the\nproduct of the path's hop scores.\n",
+        description="Set by a related walk (`hops` of 2 or 3): the best path from the\nsource to this document, the source left out. `score` is then the\nproduct of the path's hop scores. A path of one hop marks a direct\nrelated document that fills a walk on a small index.\n",
     )
     support: int | None = Field(
         None,
         description="Set by a related walk; the number of paths the walk found to this document.",
+    )
+    tokens: int | None = Field(
+        None,
+        description="Set with `context_budget`; the token count of `text`, counted as `context.token_count_source` says.",
+    )
+    cite: list[Citation] | None = Field(
+        None,
+        description="Set with `context_budget` on a text query; up to 2 sentences of\n`text` that best match the query, in text order. Absent for a\nvector query or when no sentence shares a query term.\n",
     )
     direct_score: float | None = Field(
         None,
@@ -680,8 +793,22 @@ class SearchResponse(BaseModel):
         None,
         description="Set by a related walk: true when no path the walk left unexplored\ncan score above its k-th result, so the top k are the best paths\nof the whole walk; false when pruning may have hidden a better\npath.\n",
     )
+    recency_applied: bool | None = Field(
+        None, description="Set to true when the request carried a `recency` boost."
+    )
     results: list[SearchResult] | None = None
-    total: int | None = None
+    total: int | None = Field(
+        None, description="Number of results returned, after any `min_score` threshold."
+    )
+    answerable: bool | None = Field(
+        None,
+        description="Set only when the request carries `min_score` and it was applied.\nFalse when no result reached the threshold, so the index holds\nnothing relevant by that measure.\n",
+    )
+    min_score_applied: bool | None = Field(
+        None,
+        description="Set only when the request carries `min_score`. False when\n`min_score_on` is `rerank_score` and the reranker did not run; the\nresults are then unfiltered and `answerable` is absent.\n",
+    )
+    context: ContextInfo | None = None
     partial: bool | None = Field(
         None, description="Whether one or more shards did not return complete results."
     )
@@ -700,7 +827,7 @@ class SearchResponse(BaseModel):
     )
     rerank_applied: bool | None = Field(
         None,
-        description="Whether the server applied reranking. May be absent on older servers or when reranking was not requested.",
+        description="Whether the server applied reranking. Absent when reranking was not\nrequested. On a single-node response it is set only for an index with\nits own `reranker_url`: `false` means that reranker failed (or no\nresult had text) and the rows are first-stage. A sharded response always\nsets it when `rerank` was requested.\n",
     )
 
 
@@ -1068,18 +1195,24 @@ class AdminGCResponse(BaseModel):
     )
 
 
-class AdminCleanupResponse(BaseModel):
+class CleanupStaleFiles(BaseModel):
     removed: list[str] = Field(
         ...,
         description="Absolute paths removed (or, under dry_run, that would be removed).",
     )
-    freed_bytes: int
-    min_age: str = Field(
+    freed_bytes: int = Field(..., description="Size of the files in `removed`.")
+    failed: int = Field(
         ...,
-        description="Minimum-age cutoff actually applied, as a Go duration string.",
-        examples=["1h"],
+        description="Number of files whose removal or listing failed. The sweep goes on after each.",
     )
-    dry_run: bool = Field(..., description="Echoes whether the sweep was a dry run.")
+    protected: int = Field(
+        ...,
+        description="Number of stale-looking files kept because a running or resumable transfer uses their directory.",
+    )
+    error: str | None = Field(
+        None,
+        description="Set when the sweep did not run to the end, for example when the transfer\nstate was unreadable. Nothing is removed in that case.\n",
+    )
 
 
 class AdminBackupRow(BaseModel):
@@ -1314,15 +1447,6 @@ class ListDocumentsResponse(BaseModel):
     )
 
 
-class BatchSearchRequest(BaseModel):
-    queries: list[SearchRequest] = Field(
-        ...,
-        description="Up to 128 independent queries, each valid on its own against `/search`.",
-        max_length=128,
-        min_length=1,
-    )
-
-
 class BatchSearchResult(BaseModel):
     exhaustive: bool | None = Field(
         None,
@@ -1330,9 +1454,18 @@ class BatchSearchResult(BaseModel):
     )
     results: list[SearchResult] | None = None
     total: int | None = None
+    answerable: bool | None = Field(
+        None,
+        description="As `SearchResponse.answerable`, for a query that sets `min_score`.",
+    )
+    min_score_applied: bool | None = Field(
+        None,
+        description="As `SearchResponse.min_score_applied`, for a query that sets `min_score`.",
+    )
+    context: ContextInfo | None = None
     error: str | None = Field(
         None,
-        description="Set instead of `results`/`total` when this one query failed; the rest of the batch is unaffected.",
+        description="Set when this one query failed, with an empty `results` and a `total` of 0; the rest of the batch is unaffected.",
     )
 
 
@@ -1544,3 +1677,113 @@ class DeleteBackupResponse(BaseModel):
 
 class ErrorEnvelope(BaseModel):
     error: APIError
+
+
+class SearchRequest(BaseModel):
+    query: str | None = Field(None, description="Text query for semantic search.")
+    vector: list[float] | None = Field(
+        None,
+        description="Raw embedding vector for nearest-neighbor search. Mutually\nexclusive with `vector_b64` -- set one or the other, never\nboth.\n",
+    )
+    vector_b64: str | None = Field(
+        None,
+        description="The query vector as base64-encoded little-endian float32,\nthe same encoding accepted on ingest -- an alternative to\n`vector` that is cheaper to decode (query JSON decoding\nmeasured at 17.5% of server CPU under load). Mutually\nexclusive with `vector` -- set one or the other, never both.\n",
+    )
+    k: int | None = Field(
+        10,
+        description="Maximum number of results to return. 0 or a negative value means 10; above 10000 returns 400.",
+        le=10000,
+    )
+    filter: SearchFilter | None = None
+    recency: RecencyBoost | None = None
+    rerank: bool | None = Field(
+        False,
+        description="When true, rescore the top-`candidate_k` HNSW candidates with the\nserver-configured cross-encoder reranker and return the top-`rerank_k`\n(or top-`k` if `rerank_k` is unset) by reranker score. Silently no-op\nwhen the server has no reranker configured (none of `--reranker-url`, `--reranker-builtin` or\n`--reranker-onnx-model` set),\nso flipping this on a non-rerank-aware deployment is safe.\n\nReranking only applies to the text-`query` path. Vector-only\nrequests ignore this flag (no text query to feed the cross-encoder).\n",
+    )
+    candidate_k: int | None = Field(
+        None,
+        description="Size of the first-stage candidate pool fed to the reranker. Effective\nonly when `rerank=true`. Defaults to `max(4*k, 50)`. Server clamps to\n`[k, 1000]`.\n",
+        le=1000,
+    )
+    rerank_k: int | None = Field(
+        None,
+        description="Number of results to return AFTER reranking. Effective only when\n`rerank=true`. Defaults to `k`.\n",
+    )
+    ef_search: int | None = Field(
+        None,
+        description="Per-query HNSW search breadth (candidate list size). 0 (the\ndefault) uses the server default. Clamped to a maximum of\n2000.\n",
+        ge=0,
+        le=2000,
+    )
+    hybrid: bool | None = Field(
+        False,
+        description="Fuses the dense (semantic) results with a BM25 lexical\nranking via Reciprocal Rank Fusion (RRF), so rare-token /\nkeyword matches surface alongside semantic ones. Applies to\ntext `query` searches only -- ignored for vector-only\nrequests. Default false = dense-only. Safe to flip: falls\nback to dense-only results if the lexical index can't be\nbuilt.\n",
+    )
+    group_by: GroupBy | None = Field(
+        None,
+        description="Collapses results so no more than `max_per_doc` chunks from\nthe same source document appear in the response -- a\ndocument chunked into many pieces can otherwise flood top-k\nwith near-duplicate chunks and crowd out other relevant\ndocuments. Grouped by each result's own `id` (the document's\nclient-provided external ID, shared by every chunk of one\ndocument on every ingest path), not by the internal\n`document_id` in `metadata`. Only `\"document\"` is supported.\nUnset (the default) is dense-only, byte-identical to the\npre-`group_by` behavior. Requires `max_per_doc` to also be\nset. Not currently supported on a sharded index -- returns\n400. With `rerank`, `candidate_k` bounds the rerank pool\non an index with one chunk per document.\n",
+    )
+    max_per_doc: int | None = Field(
+        None,
+        description="Maximum chunks from the same document allowed in the\nresults. Required (>= 1) when `group_by` is set; an error if\n`group_by` is set and this is unset or less than 1. Ignored\n(no effect, no validation) when `group_by` is unset.\n",
+        ge=1,
+    )
+    context_budget: ContextBudget | None = None
+    related_to: str | None = Field(
+        None,
+        description="The external ID of a stored document. When set, the request is a\nrelated search from that document instead of a query: the server\nsums the vectors it holds for the document's live chunks (stored\nvectors for recent writes, decoded codes for compacted rows),\nnormalises the sum and searches from it. Results hold one entry\nper document and never the source itself, whatever its number of\nchunks. No text is embedded. Must not be combined with `query`,\n`vector`, `hybrid`, `rerank` or `group_by` (400); `k` is at most\n100. `filter` and `ef_search` apply as usual, and `filter` applies\nto every hop of a walk. Unknown or deleted document: 404. Not\nsupported on a sharded index (400). Empty (the default) leaves the\nsearch unchanged. The result cache does not apply.\n",
+    )
+    hops: int | None = Field(
+        None,
+        description="Length of a related walk; needs `related_to`. 1 (the default) is\nthe direct related search. With 2 or 3 the server expands the\n`fanout` best documents of each hop, ranks each hop by codes only,\nand scores a path as the product of its hop scores, each clamped\nto [0, 1]. Results are the documents reached at hop 2 or later,\nranked by their best path, with `path`, `support` and\n`direct_score` set, and the response sets `exhaustive`. A walk of\n2 hops runs 1 + `fanout` related searches; one of 3 runs\n1 + 2 * `fanout`. On an index too small for the walk to reach `k`\ndocuments, the result is filled with the source's direct related\ndocuments, each with a one-hop `path`.\n",
+        ge=1,
+        le=3,
+    )
+    fanout: int | None = Field(
+        10,
+        description="Documents each hop of a walk expands, and the length of each hop's\nlist. Needs `hops` of 2 or 3.\n",
+        ge=1,
+        le=50,
+    )
+    novel_only: bool | None = Field(
+        False,
+        description="Drop walk results that the source's own related list of its 50\nnearest documents already holds, so only documents reached through\nother documents remain. On an index too small to hold `k` documents\npast that list, the list is shortened so that `k` can remain. Needs\n`hops` of 2 or 3.\n",
+    )
+    diversity: float | None = Field(
+        0,
+        description="Weight of the diverse frontier pick of a walk. Each hop expands\nthe documents with the best path score minus `diversity` times\ntheir largest similarity to the documents it already picked, so\na near-duplicate or a same-template sibling of a picked document\nloses to a distinct one. 0 expands the `fanout` best paths. Needs\n`hops` of 2 or 3.\n",
+        ge=0.0,
+        le=1.0,
+    )
+    min_score: float | None = Field(
+        None,
+        description="Drop results whose `min_score_on` score is below this value, and\nadd `answerable` and `min_score_applied` to the response. Absent\nleaves the response unchanged. The threshold runs on the final\nlist, after rerank and `group_by`, so it never changes which\ncandidates the reranker sees. Needs `min_score_on`. Refused with\n`related_to`. Applies to `/search` and `/search/batch` only; gRPC\nand org search ignore it.\n\nScores are comparable within one embedding model, one index and\none reranker. A cosine threshold tuned on one index does not carry\nto another, and a threshold stays in force after an embedding or\nreranker change, so retune it then.\n",
+    )
+    min_score_on: MinScoreOn | None = Field(
+        None,
+        description="The score `min_score` compares. Required with `min_score`, with\nno default. `rerank_score` needs `rerank: true`; if the reranker\ndid not run (none configured, a failed call, or a vector-only\nquery) the results come back unfiltered and `min_score_applied`\nis false. `score` is refused with `hybrid: true`, because the\nhybrid order is RRF and not the order of `score`.\n",
+    )
+
+
+class AdminCleanupResponse(BaseModel):
+    removed: list[str] = Field(
+        ...,
+        description="Absolute paths removed (or, under dry_run, that would be removed).",
+    )
+    freed_bytes: int
+    min_age: str = Field(
+        ...,
+        description="Minimum-age cutoff actually applied, as a Go duration string.",
+        examples=["1h"],
+    )
+    dry_run: bool = Field(..., description="Echoes whether the sweep was a dry run.")
+    stale_files: CleanupStaleFiles | None = None
+
+
+class BatchSearchRequest(BaseModel):
+    queries: list[SearchRequest] = Field(
+        ...,
+        description="Up to 128 independent queries, each valid on its own against `/search`.",
+        max_length=128,
+        min_length=1,
+    )

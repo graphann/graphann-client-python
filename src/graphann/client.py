@@ -382,12 +382,23 @@ class Client:
         approximate: bool | None = None,
         chunk_size: int | None = None,
         chunk_overlap: int | None = None,
+        reranker_url: str | None = None,
+        reranker_model: str | None = None,
+        reranker_api_key_env: str | None = None,
+        chunker_url: str | None = None,
+        chunker_api_key_env: str | None = None,
+        chunker_timeout_ms: int | None = None,
+        chunker_max_chunks: int | None = None,
     ) -> M.Index:
         """``POST /v1/tenants/{tenantID}/indexes``.
 
         ``chunk_size`` (64..8192 bytes) and ``chunk_overlap`` (``>= 0``,
         below ``chunk_size``) override the server chunker for this index;
         supply both or neither.
+
+        ``reranker_*`` and ``chunker_*`` set a per-index reranker and external
+        chunker (admin role). ``*_api_key_env`` is an ENV VAR NAME on the
+        server, never the key. ``chunker_timeout_ms`` is in milliseconds.
         """
         body = self._dump(
             M.CreateIndexRequest(
@@ -398,6 +409,13 @@ class Client:
                 approximate=approximate,
                 chunk_size=chunk_size,
                 chunk_overlap=chunk_overlap,
+                reranker_url=reranker_url,
+                reranker_model=reranker_model,
+                reranker_api_key_env=reranker_api_key_env,
+                chunker_url=chunker_url,
+                chunker_api_key_env=chunker_api_key_env,
+                chunker_timeout_ms=chunker_timeout_ms,
+                chunker_max_chunks=chunker_max_chunks,
             )
         )
         data = self._request("POST", f"/v1/tenants/{tenant_id}/indexes", body=body)
@@ -424,6 +442,13 @@ class Client:
         embedding_endpoint: str | None = None,
         embedding_dimension: int | None = None,
         embedding_api_key_env: str | None = None,
+        reranker_url: str | None = None,
+        reranker_model: str | None = None,
+        reranker_api_key_env: str | None = None,
+        chunker_url: str | None = None,
+        chunker_api_key_env: str | None = None,
+        chunker_timeout_ms: int | None = None,
+        chunker_max_chunks: int | None = None,
     ) -> M.Index:
         """``PATCH .../indexes/{indexID}`` — partial merge; omitted
         (``None``) fields are untouched.
@@ -440,6 +465,9 @@ class Client:
         embedder). ``embedding_endpoint`` is SSRF-validated server-side.
         ``embedding_api_key_env`` names an ENV VAR holding the backend key
         — never send the key itself.
+
+        ``reranker_*`` and ``chunker_*`` as in :meth:`create_index`; ``""``
+        for ``reranker_url`` or ``chunker_url`` clears that whole group.
         """
         body = self._dump(
             M.UpdateIndexRequest(
@@ -452,6 +480,13 @@ class Client:
                 embedding_endpoint=embedding_endpoint,
                 embedding_dimension=embedding_dimension,
                 embedding_api_key_env=embedding_api_key_env,
+                reranker_url=reranker_url,
+                reranker_model=reranker_model,
+                reranker_api_key_env=reranker_api_key_env,
+                chunker_url=chunker_url,
+                chunker_api_key_env=chunker_api_key_env,
+                chunker_timeout_ms=chunker_timeout_ms,
+                chunker_max_chunks=chunker_max_chunks,
             )
         )
         data = self._request(
@@ -721,6 +756,7 @@ class Client:
         self,
         min_age: str = "",
         dry_run: bool = False,
+        stale_files: bool | None = None,
     ) -> M.CleanupOrphansResponse:
         """``POST /v1/admin/cleanup-orphans`` — admin only.
 
@@ -736,12 +772,18 @@ class Client:
             HTTP 400.
         :param dry_run: When ``True``, the server enumerates what
             *would* have been removed without touching disk.
+        :param stale_files: Switch the stale ``.part`` / temporary file sweep
+            on or off for this call. ``None`` leaves it to the server (on
+            unless ``GRAPHANN_SWEEP_STALE_FILES`` turns it off). When it
+            runs, the response carries ``stale_files``.
         """
         params: dict[str, str] = {}
         if min_age:
             params["min_age"] = min_age
         if dry_run:
             params["dry_run"] = "true"
+        if stale_files is not None:
+            params["stale_files"] = "true" if stale_files else "false"
         data = self._request("POST", "/v1/admin/cleanup-orphans", params=params or None)
         return self._validate(M.CleanupOrphansResponse, data)
 
@@ -822,6 +864,10 @@ class Client:
         fanout: int | None = None,
         novel_only: bool | None = None,
         diversity: float | None = None,
+        context_budget: M.ContextBudget | dict[str, Any] | None = None,
+        min_score: float | None = None,
+        min_score_on: Literal["score", "rerank_score"] | None = None,
+        recency: M.RecencyBoost | dict[str, Any] | None = None,
         coalesce: bool = True,
         cache: bool = True,
     ) -> list[M.SearchResult]:
@@ -852,6 +898,14 @@ class Client:
         ``novel_only`` and ``diversity`` (0-1) shape a related walk, whose
         results carry ``path``, ``support`` and ``direct_score``.
 
+        ``context_budget`` (``{"tokens": N}``) returns the passages of the
+        pool that fit the budget; each result gains ``tokens`` and ``cite``.
+        ``min_score`` with ``min_score_on`` (``"score"`` or ``"rerank_score"``)
+        drops weak results. ``recency`` (``field``, ``half_life``, ``weight``)
+        boosts fresh documents. ``answerable``, ``min_score_applied``,
+        ``recency_applied`` and ``context`` are on the envelope: use
+        :meth:`search_full` to read them.
+
         Use :meth:`search_full` to also receive the response envelope
         (sharded-search metadata such as ``partial``).
         """
@@ -875,6 +929,10 @@ class Client:
             fanout=fanout,
             novel_only=novel_only,
             diversity=diversity,
+            context_budget=context_budget,
+            min_score=min_score,
+            min_score_on=min_score_on,
+            recency=recency,
             coalesce=coalesce,
             cache=cache,
         ).results
@@ -901,6 +959,10 @@ class Client:
         fanout: int | None = None,
         novel_only: bool | None = None,
         diversity: float | None = None,
+        context_budget: M.ContextBudget | dict[str, Any] | None = None,
+        min_score: float | None = None,
+        min_score_on: Literal["score", "rerank_score"] | None = None,
+        recency: M.RecencyBoost | dict[str, Any] | None = None,
         coalesce: bool = True,
         cache: bool = True,
     ) -> M.SearchResponse:
@@ -935,6 +997,10 @@ class Client:
             fanout=fanout,
             novel_only=novel_only,
             diversity=diversity,
+            context_budget=_coerce(M.ContextBudget, context_budget),
+            min_score=min_score,
+            min_score_on=min_score_on,
+            recency=_coerce(M.RecencyBoost, recency),
         )
         data = self._request(
             "POST",
@@ -960,6 +1026,8 @@ class Client:
         batch: its slot in the response carries ``error`` instead of
         ``results``/``total``. Intended for offline/pipeline callers; the
         result cache used by :meth:`search` does not apply here.
+
+        ``recency`` is refused in a batch: the server answers 400 for the whole batch. When an entry has ``error`` set, its ``results`` is null or absent.
         """
         payload: list[dict[str, Any]] = []
         for q in queries:
@@ -1392,6 +1460,14 @@ class Client:
 # ----------------------------------------------------------------------
 # Helpers
 # ----------------------------------------------------------------------
+
+
+def _coerce(model: type[T], value: T | dict[str, Any] | None) -> T | None:
+    if value is None:
+        return None
+    if isinstance(value, model):
+        return value
+    return model.model_validate(value)
 
 
 def _coerce_filter(

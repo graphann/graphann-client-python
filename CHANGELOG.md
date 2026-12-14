@@ -4,6 +4,22 @@ All notable changes to the `graphann` Python SDK are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.0] - 2026-12-14
+
+### Added
+
+- Search request fields `context_budget`, `min_score`, `min_score_on` and `recency` on `SearchRequest`, `Client.search`, `Client.search_full` and the async equivalents (models `ContextBudget` and `RecencyBoost`). Each is sent only when set.
+- Search response fields `SearchResponse.answerable`, `min_score_applied`, `recency_applied` and `context`; `SearchResult.tokens` and `cite`.
+- `BatchSearchResult.answerable`, `min_score_applied` and `context` in a batch search.
+- `Index`, `CreateIndexRequest` and `UpdateIndexRequest` gain `chunker_url`, `chunker_api_key_env`, `chunker_max_chunks`, `chunker_timeout_ms` (milliseconds), `reranker_url`, `reranker_api_key_env` and `reranker_model`. `Client.create_index`, `Client.update_index` and the async equivalents accept the seven fields as keyword arguments. An empty `reranker_url` or `chunker_url` clears the group. The reranker and chunker are per-index services the server calls.
+- `cleanup_orphans(stale_files=...)` on both clients sends `stale_files`; `CleanupOrphansResponse.stale_files` carries the sweep result.
+- `ExternalChunkerRequest` and `ExternalChunkerResponse` describe the webhook that the server calls on an index with `chunker_url`. Use them to implement a chunker endpoint.
+- `metadata_filter` accepts operator objects (`$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$exists`).
+
+### Notes
+
+- The vendored spec comes from server commit `bb69c00c`. The server answers 502 `bad_gateway` for a failed external chunker and 429 `rate_limited` with `Retry-After` for a cluster search over its rate limit.
+
 ## [0.12.0] - 2026-11-06
 
 ### Added
