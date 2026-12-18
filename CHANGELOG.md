@@ -4,6 +4,14 @@ All notable changes to the `graphann` Python SDK are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.16.0] - 2026-12-18
+
+### Added
+
+- `Index.cluster` (`ClusterIndexCounts`): documents, chunks, bytes, shards total, shards ok and partial. A cluster node sets it on an index read.
+- `Client.list_cluster_jobs` and `AsyncClient.list_cluster_jobs` send `GET /v1/jobs?scope=cluster` and return `ClusterJobList`: the jobs of every node with `node`, plus `nodes_down`, `nodes_total`, `nodes_ok` and `partial`. They send no cursor, because the server refuses one.
+- `tests/test_schema_fields.py` fails when a spec response property has no model field.
+
 ## [0.15.0] - 2026-12-18
 
 ### Added
@@ -13,10 +21,6 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 ### Changed
 
 - `_generated.py` follows the server spec at `b69f9a84`. It adds `ClusterIndexCounts`, `ClusterJobs` and the `cluster` field of an index read.
-
-### Not yet supported
-
-- The `cluster` totals of an index read and the `scope=cluster` option of the job list exist as generated types only. The hand-written layer does not expose them yet (GRAPH-464).
 
 ## [0.14.0] - 2026-12-14
 

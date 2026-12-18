@@ -1089,6 +1089,26 @@ class AsyncClient:
 
         return AsyncPageIterator(fetch)
 
+    async def list_cluster_jobs(
+        self,
+        *,
+        status: str | None = None,
+        limit: int | None = None,
+    ) -> M.ClusterJobList:
+        """List the jobs of every cluster node, newest first.
+
+        The server refuses a cursor with this scope, so the call returns one
+        page. A node that does not answer is in ``nodes_down`` and the result is
+        ``partial``.
+        """
+        params: dict[str, Any] = {"scope": "cluster"}
+        if status:
+            params["status"] = status
+        if limit:
+            params["limit"] = limit
+        data = await self._request("GET", "/v1/jobs", params=params)
+        return self._validate(M.ClusterJobList, data)
+
     # ==================================================================
     # Cluster
     # ==================================================================

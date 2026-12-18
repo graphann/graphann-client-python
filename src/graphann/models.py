@@ -79,6 +79,9 @@ __all__ = [
     "CleanupOrphansResponse",
     "CleanupStaleFiles",
     "ClusterHealth",
+    "ClusterIndexCounts",
+    "ClusterJob",
+    "ClusterJobList",
     "ClusterNode",
     "ClusterNodeList",
     "ClusterShard",
@@ -216,6 +219,21 @@ EmbedSpaceStateValue = Literal[
 EmbedSpacePolicyValue = Literal["warn", "refuse_search", "refuse_open"]
 
 
+class ClusterIndexCounts(_Loose):
+    """Index content summed over its shards in cluster mode.
+
+    ``partial`` is true when a shard had no replica that answered, so the
+    totals leave that shard out.
+    """
+
+    documents: int
+    chunks: int
+    bytes: int
+    shards_total: int
+    shards_ok: int
+    partial: bool
+
+
 class Index(_Loose):
     """Index resource."""
 
@@ -240,6 +258,8 @@ class Index(_Loose):
     metadata: dict[str, str] | None = None
     # True once the index ingested a client-supplied (precomputed) vector.
     vectors_external: bool | None = None
+    # Totals over every shard. Set on index reads from a cluster node.
+    cluster: ClusterIndexCounts | None = None
     # Per-index chunker overrides; absent/0 means the server default.
     chunk_size: int | None = None
     chunk_overlap: int | None = None
@@ -829,6 +849,28 @@ class JobList(_Loose):
     jobs: list[Job] = Field(default_factory=list)
     total: int = 0
     next_cursor: str | None = None
+
+
+class ClusterJob(Job):
+    """A job in the cluster view; ``node`` names the node that holds it."""
+
+    node: str | None = None
+
+
+class ClusterJobList(_Loose):
+    """Body of ``GET /v1/jobs?scope=cluster`` on a cluster node.
+
+    ``nodes_down`` lists the nodes that did not answer, and ``partial`` is true
+    when there is one. A single node answers with its local list, so the node
+    counts stay 0.
+    """
+
+    jobs: list[ClusterJob] = Field(default_factory=list)
+    nodes_down: list[str] = Field(default_factory=list)
+    total: int = 0
+    nodes_total: int = 0
+    nodes_ok: int = 0
+    partial: bool = False
 
 
 # ---------------------------------------------------------------------------
