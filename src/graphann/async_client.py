@@ -463,7 +463,8 @@ class AsyncClient:
         """``POST .../compact``.
 
         Compaction runs asynchronously server-side; the 200 ack carries
-        ``{"index_id", "status": "compacting", "message"}``. Raises
+        ``{"index_id", "status": "compacting", "message"}`` plus an optional
+        ``shards`` list of the shard keys queued next to the index. Raises
         :class:`graphann.errors.ConflictError` (HTTP 409) when a
         compaction is already in flight — treat as retryable.
         """

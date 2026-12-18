@@ -4,6 +4,20 @@ All notable changes to the `graphann` Python SDK are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.15.0] - 2026-12-18
+
+### Added
+
+- `compact_index` returns the optional `shards` list in its result: the shard keys (`<index_id>#<seq>`) that the call queued next to the index. The list is absent when the node hosts no sibling shard. The server sends it since v4.159.6.
+
+### Changed
+
+- `_generated.py` follows the server spec at `b69f9a84`. It adds `ClusterIndexCounts`, `ClusterJobs` and the `cluster` field of an index read.
+
+### Not yet supported
+
+- The `cluster` totals of an index read and the `scope=cluster` option of the job list exist as generated types only. The hand-written layer does not expose them yet (GRAPH-464).
+
 ## [0.14.0] - 2026-12-14
 
 ### Changed (breaking)

@@ -514,7 +514,8 @@ class Client:
         """``POST .../compact``.
 
         Compaction runs asynchronously server-side; the 200 ack carries
-        ``{"index_id", "status": "compacting", "message"}``. This
+        ``{"index_id", "status": "compacting", "message"}`` plus an optional
+        ``shards`` list of the shard keys queued next to the index. This
         endpoint provides no completion poll — observe progress via
         live-stats. Raises :class:`graphann.errors.ConflictError`
         (HTTP 409) when a compaction is already in flight — treat as

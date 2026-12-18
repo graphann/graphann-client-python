@@ -275,92 +275,17 @@ class Status2(Enum):
     deleted = "deleted"
 
 
-class IndexInfo(BaseModel):
-    id: str | None = None
-    tenant_id: str | None = None
-    name: str | None = None
-    description: str | None = None
-    status: Status2 | None = None
-    error: str | None = None
-    num_docs: int | None = None
-    num_chunks: int | None = None
-    dimension: int | None = None
-    created_at: AwareDatetime | None = None
-    updated_at: AwareDatetime | None = None
-    last_compacted_at: AwareDatetime | None = Field(
-        None,
-        description="Wall-clock time of the most recent successful compaction. Absent when the index\nwas never compacted (fresh, or compacted before this field existed); callers fall\nback to `created_at` in that case.\n",
+class ClusterIndexCounts(BaseModel):
+    documents: int
+    chunks: int
+    bytes: int
+    shards_total: int
+    shards_ok: int = Field(
+        ..., description="Shards with at least one replica that answered."
     )
-    created_by: str | None = Field(
-        None, description="User ID of the index's creator, if known."
-    )
-    path: str | None = Field(
-        None, description="On-disk directory the index is stored under."
-    )
-    metadata: dict[str, str] | None = Field(
-        None, description="Arbitrary operator-set key/value metadata for this index."
-    )
-    compression: Compression | None = Field(
-        None,
-        description="Currently configured compression mode. Reflects the value set at\ncreation time (or the server default when the request omitted it).\nEmpty string indicates a legacy index that predates this field; it\nwill adopt the server default at the next compaction.\n",
-    )
-    approximate: bool | None = Field(
-        None,
-        description="True when this index is in approximate-only mode: PQ-mode search\nskips the exact rerank step. See `CreateIndexRequest.approximate`\nfor the full contract. Always false for non-PQ indexes.\n",
-    )
-    vectors_external: bool | None = Field(
-        None,
-        description="True once the index has ingested at least one client-supplied\n(precomputed) vector -- meaning the stored vectors/codes live\nin the CLIENT's embedding space, not the server embedder's.\nOnce set, compacted search paths rank candidates in the\nindex's own code space and never re-embed candidate texts for\nreranking.\n",
-    )
-    chunk_size: int | None = Field(
-        None,
-        description="Per-index chunker override, if set via\n`CreateIndexRequest.chunk_size`. Absent/zero means the server\ndefault (512 bytes) is used. This is the REQUESTED size; the\neffective size used at chunking time is also capped by the\nindex's embedding model's token limit (see\n`CreateIndexRequest.chunk_size`) and may be smaller.\n",
-    )
-    chunk_overlap: int | None = Field(
-        None,
-        description="Per-index chunker overlap override, if set via\n`CreateIndexRequest.chunk_overlap`. Absent/zero means the\nserver default (50 bytes) is used. See\n`CreateIndexRequest.chunk_overlap` for how this interacts with\nthe embedding model's token-capped effective chunk size.\n",
-    )
-    embedding_backend: str | None = Field(
-        None,
-        description="Per-index embedding backend override, if configured. Empty\nfor the default (process-wide embedder). See\n`UpdateIndexRequest.embedding_backend`.\n",
-    )
-    embedding_model: str | None = Field(
-        None,
-        description="Per-index embedding model identifier, if `embedding_backend` is set.",
-    )
-    embedding_endpoint: str | None = Field(
-        None, description="Per-index embedding backend base URL override, if set."
-    )
-    embedding_dimension: int | None = Field(
-        None,
-        description="Expected output dimension for the per-index embedding override, if set.",
-    )
-    embedding_api_key_env: str | None = Field(
-        None,
-        description="ENV VAR NAME holding the per-index embedding backend key, if set.",
-    )
-    reranker_url: str | None = Field(
-        None,
-        description="Per-index reranker URL, if set. Absent for an index on the server-wide reranker. See `CreateIndexRequest.reranker_url`.",
-    )
-    reranker_model: str | None = Field(
-        None, description="Per-index reranker model name, if set."
-    )
-    reranker_api_key_env: str | None = Field(
-        None, description="ENV VAR NAME holding the per-index reranker key, if set."
-    )
-    chunker_url: str | None = Field(
-        None,
-        description="Per-index external chunker URL, if set. Absent for an index on the in-process chunker. See `CreateIndexRequest.chunker_url`.",
-    )
-    chunker_api_key_env: str | None = Field(
-        None, description="ENV VAR NAME holding the external chunker key, if set."
-    )
-    chunker_timeout_ms: int | None = Field(
-        None, description="Chunker call timeout in milliseconds. Absent means 10000."
-    )
-    chunker_max_chunks: int | None = Field(
-        None, description="Largest chunk count per document. Absent means 2000."
+    partial: bool = Field(
+        ...,
+        description="True when a shard had no replica that answered, so the totals leave it out.",
     )
 
 
@@ -433,11 +358,6 @@ class IndexStatusResponse(BaseModel):
     embed_space_checked_at: AwareDatetime | None = Field(
         None, description="When the state was last resolved. Absent if never checked."
     )
-
-
-class ListIndexesResponse(BaseModel):
-    indexes: list[IndexInfo] | None = None
-    total: int | None = None
 
 
 class Document(BaseModel):
@@ -842,6 +762,10 @@ class CompactResponse(BaseModel):
         description="Always `compacting`, never `compacted`: compaction runs in the\nbackground and nothing has been merged when this returns. Track\ncompletion via GET /v1/jobs.\n",
     )
     message: str | None = None
+    shards: list[str] | None = Field(
+        None,
+        description="Shard keys (`<index_id>#<seq>`) that this call queued next to the\nindex itself. Absent when this node hosts no sibling shard of\nthe index.\n",
+    )
 
 
 class Status5(Enum):
@@ -1074,19 +998,6 @@ class MultiSearchResponse(BaseModel):
     user_id: str | None = None
 
 
-class OrgIndexListResponse(BaseModel):
-    indexes: list[IndexInfo] | None = None
-    total: int | None = None
-    org_id: str | None = None
-    user_id: str | None = None
-
-
-class SharedIndexListResponse(BaseModel):
-    indexes: list[IndexInfo] | None = None
-    total: int | None = None
-    org_id: str | None = None
-
-
 class Deleted(Enum):
     boolean_True = True
 
@@ -1179,6 +1090,25 @@ class JobListResponse(BaseModel):
     total: int | None = Field(None, description="Number of jobs in this page.")
     next_cursor: str | None = Field(
         None, description="Cursor to pass back as `?cursor=` for the next page."
+    )
+
+
+class Job1(Job):
+    node: str | None = Field(None, description="The node that holds the job.")
+
+
+class ClusterJobs(BaseModel):
+    jobs: list[Job1] = Field(
+        ..., description="The jobs of every node that answered, newest first."
+    )
+    nodes_down: list[str] = Field(
+        ..., description="Nodes that did not answer or sent an unreadable answer."
+    )
+    total: int = Field(..., description="Number of jobs in `jobs`.")
+    nodes_total: int = Field(..., description="Number of nodes that the cluster knows.")
+    nodes_ok: int = Field(..., description="Number of nodes that answered.")
+    partial: bool = Field(
+        ..., description="True when one or more nodes did not answer."
     )
 
 
@@ -1679,6 +1609,107 @@ class ErrorEnvelope(BaseModel):
     error: APIError
 
 
+class IndexInfo(BaseModel):
+    id: str | None = None
+    tenant_id: str | None = None
+    name: str | None = None
+    description: str | None = None
+    status: Status2 | None = None
+    error: str | None = None
+    num_docs: int | None = Field(
+        None,
+        description="In cluster mode, the cluster total when `cluster.shards_ok` is above zero.",
+    )
+    num_chunks: int | None = Field(
+        None,
+        description="In cluster mode, the cluster total when `cluster.shards_ok` is above zero.",
+    )
+    dimension: int | None = None
+    created_at: AwareDatetime | None = None
+    updated_at: AwareDatetime | None = None
+    cluster: ClusterIndexCounts | None = None
+    last_compacted_at: AwareDatetime | None = Field(
+        None,
+        description="Wall-clock time of the most recent successful compaction. Absent when the index\nwas never compacted (fresh, or compacted before this field existed); callers fall\nback to `created_at` in that case.\n",
+    )
+    created_by: str | None = Field(
+        None, description="User ID of the index's creator, if known."
+    )
+    path: str | None = Field(
+        None, description="On-disk directory the index is stored under."
+    )
+    metadata: dict[str, str] | None = Field(
+        None, description="Arbitrary operator-set key/value metadata for this index."
+    )
+    compression: Compression | None = Field(
+        None,
+        description="Currently configured compression mode. Reflects the value set at\ncreation time (or the server default when the request omitted it).\nEmpty string indicates a legacy index that predates this field; it\nwill adopt the server default at the next compaction.\n",
+    )
+    approximate: bool | None = Field(
+        None,
+        description="True when this index is in approximate-only mode: PQ-mode search\nskips the exact rerank step. See `CreateIndexRequest.approximate`\nfor the full contract. Always false for non-PQ indexes.\n",
+    )
+    vectors_external: bool | None = Field(
+        None,
+        description="True once the index has ingested at least one client-supplied\n(precomputed) vector -- meaning the stored vectors/codes live\nin the CLIENT's embedding space, not the server embedder's.\nOnce set, compacted search paths rank candidates in the\nindex's own code space and never re-embed candidate texts for\nreranking.\n",
+    )
+    chunk_size: int | None = Field(
+        None,
+        description="Per-index chunker override, if set via\n`CreateIndexRequest.chunk_size`. Absent/zero means the server\ndefault (512 bytes) is used. This is the REQUESTED size; the\neffective size used at chunking time is also capped by the\nindex's embedding model's token limit (see\n`CreateIndexRequest.chunk_size`) and may be smaller.\n",
+    )
+    chunk_overlap: int | None = Field(
+        None,
+        description="Per-index chunker overlap override, if set via\n`CreateIndexRequest.chunk_overlap`. Absent/zero means the\nserver default (50 bytes) is used. See\n`CreateIndexRequest.chunk_overlap` for how this interacts with\nthe embedding model's token-capped effective chunk size.\n",
+    )
+    embedding_backend: str | None = Field(
+        None,
+        description="Per-index embedding backend override, if configured. Empty\nfor the default (process-wide embedder). See\n`UpdateIndexRequest.embedding_backend`.\n",
+    )
+    embedding_model: str | None = Field(
+        None,
+        description="Per-index embedding model identifier, if `embedding_backend` is set.",
+    )
+    embedding_endpoint: str | None = Field(
+        None, description="Per-index embedding backend base URL override, if set."
+    )
+    embedding_dimension: int | None = Field(
+        None,
+        description="Expected output dimension for the per-index embedding override, if set.",
+    )
+    embedding_api_key_env: str | None = Field(
+        None,
+        description="ENV VAR NAME holding the per-index embedding backend key, if set.",
+    )
+    reranker_url: str | None = Field(
+        None,
+        description="Per-index reranker URL, if set. Absent for an index on the server-wide reranker. See `CreateIndexRequest.reranker_url`.",
+    )
+    reranker_model: str | None = Field(
+        None, description="Per-index reranker model name, if set."
+    )
+    reranker_api_key_env: str | None = Field(
+        None, description="ENV VAR NAME holding the per-index reranker key, if set."
+    )
+    chunker_url: str | None = Field(
+        None,
+        description="Per-index external chunker URL, if set. Absent for an index on the in-process chunker. See `CreateIndexRequest.chunker_url`.",
+    )
+    chunker_api_key_env: str | None = Field(
+        None, description="ENV VAR NAME holding the external chunker key, if set."
+    )
+    chunker_timeout_ms: int | None = Field(
+        None, description="Chunker call timeout in milliseconds. Absent means 10000."
+    )
+    chunker_max_chunks: int | None = Field(
+        None, description="Largest chunk count per document. Absent means 2000."
+    )
+
+
+class ListIndexesResponse(BaseModel):
+    indexes: list[IndexInfo] | None = None
+    total: int | None = None
+
+
 class SearchRequest(BaseModel):
     query: str | None = Field(None, description="Text query for semantic search.")
     vector: list[float] | None = Field(
@@ -1763,6 +1794,19 @@ class SearchRequest(BaseModel):
         None,
         description="The score `min_score` compares. Required with `min_score`, with\nno default. `rerank_score` needs `rerank: true`; if the reranker\ndid not run (none configured, a failed call, or a vector-only\nquery) the results come back unfiltered and `min_score_applied`\nis false. `score` is refused with `hybrid: true`, because the\nhybrid order is RRF and not the order of `score`.\n",
     )
+
+
+class OrgIndexListResponse(BaseModel):
+    indexes: list[IndexInfo] | None = None
+    total: int | None = None
+    org_id: str | None = None
+    user_id: str | None = None
+
+
+class SharedIndexListResponse(BaseModel):
+    indexes: list[IndexInfo] | None = None
+    total: int | None = None
+    org_id: str | None = None
 
 
 class AdminCleanupResponse(BaseModel):

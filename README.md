@@ -17,14 +17,14 @@ metrics hooks, and Pydantic v2 models for every payload.
 
 ## Installation
 
-Install v0.14.0 from GitHub in an active virtual environment:
+Install v0.15.0 from GitHub in an active virtual environment:
 
 ```bash
-python -m pip install 'graphann @ git+https://github.com/graphann/graphann-client-python.git@v0.14.0'
+python -m pip install 'graphann @ git+https://github.com/graphann/graphann-client-python.git@v0.15.0'
 ```
 
 Releases are distributed through GitHub, not PyPI. The
-[v0.14.0 release](https://github.com/graphann/graphann-client-python/releases/tag/v0.14.0)
+[v0.15.0 release](https://github.com/graphann/graphann-client-python/releases/tag/v0.15.0)
 also provides a wheel and source distribution.
 
 ## Quickstart

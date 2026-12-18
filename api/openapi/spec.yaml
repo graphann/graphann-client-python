@@ -1403,8 +1403,13 @@ paths:
         invocation: it hands the index to the compaction scheduler, or
         runs the compaction directly when no scheduler is wired, and it
         returns 409 while a compaction of the index is in flight. It also
-        returns 409 for an index that nests sibling shards on the node and for
-        a replica that is still converging.
+        returns 409 for a replica that is still converging.
+
+        An index that nests sibling shards is compacted too. The call
+        compacts the index and then each sibling shard that this node
+        hosts. Each shard is queued under the key `<index_id>#<seq>`, and
+        the response lists these keys in `shards`. Each shard compacts from
+        its own rows, and the other shards stay unchanged.
 
         The count trigger measures *pending delta chunks* — live plus
         tombstoned (`DeltaChunks + DeletedChunks`) — not tombstones alone.
@@ -1441,8 +1446,8 @@ paths:
             is mid-flight. Wait for the in-flight job to complete (poll
             `graphann_compaction_in_progress{index_id}` Prometheus gauge)
             and retry. The same status reports a compaction blocked
-            (`compaction blocked: <reason>`): the index nests sibling shards,
-            or its replica is converging.
+            (`compaction blocked: <reason>`) while the replica of the index
+            is converging.
           content:
             application/json:
               schema:
@@ -1468,7 +1473,11 @@ paths:
         Queues every index owned by the tenant onto the compaction
         scheduler; indexes compact one at a time. An index already
         queued or in flight is reported in `skipped` rather than
-        re-queued. Requires the compaction scheduler to be wired --
+        re-queued. For an index that nests sibling shards, each sibling shard
+        that this node hosts is queued as well, under the key
+        `<index_id>#<seq>`. These keys appear in `queued` and `skipped`
+        next to the index ids, and `total_indexes` counts indexes only.
+        Requires the compaction scheduler to be wired --
         returns 409 otherwise ("this server was started without it").
         Track progress via `GET /v1/jobs`.
       tags: [Index Maintenance]
@@ -2126,6 +2135,12 @@ paths:
         with the node admin token sees every tenant's jobs. A caller without credentials, in the
         default auth mode, sees the jobs of tenants that hold no key. Supports `status`, `cursor`
         and `limit` query parameters.
+
+        In cluster mode, `scope=cluster` asks every node for its jobs with the caller's
+        credentials and merges the answers, newest first. Each job then names its `node`.
+        Jobs live in the memory of the node that runs them, so a node that does not answer
+        is listed in `nodes_down` and the answer is `partial`. `cursor` is refused with
+        `scope=cluster`. On a single node, `scope=cluster` returns the local list.
       tags: [Jobs]
       security:
         - bearerAuth: []
@@ -2140,6 +2155,13 @@ paths:
             type: string
             enum: [queued, running, completed, failed]
           description: Filter to one job status.
+        - in: query
+          name: scope
+          schema:
+            type: string
+            enum: [cluster]
+          description: |
+            `cluster` merges the jobs of every cluster node. Any other value returns 400.
         - in: query
           name: cursor
           schema:
@@ -2161,11 +2183,13 @@ paths:
             400. A value above 200 falls back to the default of 50.
       responses:
         "200":
-          description: Job list.
+          description: Job list. The cluster view with `scope=cluster` on a cluster node.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/JobListResponse"
+                oneOf:
+                  - $ref: "#/components/schemas/JobListResponse"
+                  - $ref: "#/components/schemas/ClusterJobs"
         "400":
           $ref: "#/components/responses/ValidationError"
         "500":
@@ -2992,7 +3016,9 @@ paths:
         Provisions a new API key for a user inside the tenant. The
         plaintext token is returned EXACTLY ONCE in the `plaintext`
         field of the response — the server only persists its argon2id
-        hash. Lose the plaintext, rotate the key.
+        hash. Lose the plaintext, rotate the key. In a raft cluster the
+        catalog replicates the hash to every node. A cluster without raft
+        refuses the request with 403.
       tags: [API Keys]
       security:
         - bearerAuth: []
@@ -3024,8 +3050,21 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/InternalError"
+        "503":
+          description: |
+            In a raft cluster, the catalog took no API key command, for example during a leader election.
+            Nothing changed. Retry the request. Error code `service_unavailable`.
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
         "401":
           $ref: "#/components/responses/Unauthorized"
 
@@ -3070,7 +3109,8 @@ paths:
       summary: Revoke an API key
       description: |
         Permanently deletes the named key. Returns 204 on success and
-        404 when the key was already revoked or never existed.
+        404 when the key was already revoked or never existed. In a raft
+        cluster the revoke reaches every node, and the key id cannot be used again.
       tags: [API Keys]
       security:
         - bearerAuth: []
@@ -3096,6 +3136,17 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/InternalError"
+        "503":
+          description: |
+            In a raft cluster, the catalog took no API key command, for example during a leader election.
+            Nothing changed. Retry the request. Error code `service_unavailable`.
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
         "401":
           $ref: "#/components/responses/Unauthorized"
 
@@ -3966,8 +4017,10 @@ components:
           type: string
         num_docs:
           type: integer
+          description: In cluster mode, the cluster total when `cluster.shards_ok` is above zero.
         num_chunks:
           type: integer
+          description: In cluster mode, the cluster total when `cluster.shards_ok` is above zero.
         dimension:
           type: integer
         created_at:
@@ -3976,6 +4029,8 @@ components:
         updated_at:
           type: string
           format: date-time
+        cluster:
+          $ref: '#/components/schemas/ClusterIndexCounts'
         last_compacted_at:
           type: string
           format: date-time
@@ -4073,6 +4128,31 @@ components:
           type: integer
           description: Largest chunk count per document. Absent means 2000.
 
+    ClusterIndexCounts:
+      type: object
+      description: |
+        The content of one index summed over its shards in cluster mode. Each shard counts once,
+        from its most caught-up replica, so every node reports the same totals once the replicas
+        converge. Present only on index reads from a cluster node.
+      required: [documents, chunks, bytes, shards_total, shards_ok, partial]
+      properties:
+        documents:
+          type: integer
+          format: int64
+        chunks:
+          type: integer
+          format: int64
+        bytes:
+          type: integer
+          format: int64
+        shards_total:
+          type: integer
+        shards_ok:
+          type: integer
+          description: Shards with at least one replica that answered.
+        partial:
+          type: boolean
+          description: True when a shard had no replica that answered, so the totals leave it out.
     ExternalChunkerRequest:
       type: object
       description: |
@@ -5066,6 +5146,14 @@ components:
             completion via GET /v1/jobs.
         message:
           type: string
+        shards:
+          type: array
+          items:
+            type: string
+          description: |
+            Shard keys (`<index_id>#<seq>`) that this call queued next to the
+            index itself. Absent when this node hosts no sibling shard of
+            the index.
 
     ClearResponse:
       type: object
@@ -5556,6 +5644,39 @@ components:
         next_cursor:
           type: string
           description: Cursor to pass back as `?cursor=` for the next page.
+    ClusterJobs:
+      type: object
+      description: Body of `GET /v1/jobs?scope=cluster` on a cluster node.
+      required: [jobs, nodes_down, total, nodes_total, nodes_ok, partial]
+      properties:
+        jobs:
+          type: array
+          description: The jobs of every node that answered, newest first.
+          items:
+            allOf:
+              - $ref: "#/components/schemas/Job"
+              - type: object
+                properties:
+                  node:
+                    type: string
+                    description: The node that holds the job.
+        nodes_down:
+          type: array
+          items:
+            type: string
+          description: Nodes that did not answer or sent an unreadable answer.
+        total:
+          type: integer
+          description: Number of jobs in `jobs`.
+        nodes_total:
+          type: integer
+          description: Number of nodes that the cluster knows.
+        nodes_ok:
+          type: integer
+          description: Number of nodes that answered.
+        partial:
+          type: boolean
+          description: True when one or more nodes did not answer.
 
     # -- TTL GC + Orphan cleanup ------------------------------------------
     GCResponse:
