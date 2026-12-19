@@ -793,6 +793,8 @@ class CleanupOrphansResponse(_Loose):
     freed_bytes: int = 0
     min_age: str = ""
     dry_run: bool = False
+    # Directories of abandoned re-embed spills that the sweep removed.
+    reembed_spills: list[str] = Field(default_factory=list)
     # Present only when the stale-file sweep ran.
     stale_files: CleanupStaleFiles | None = None
 

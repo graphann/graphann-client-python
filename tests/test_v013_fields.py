@@ -301,6 +301,24 @@ def test_cleanup_orphans_stale_files_param_and_decode() -> None:
     assert resp.stale_files.error == "boom"
 
 
+def test_cleanup_orphans_reembed_spills_decode() -> None:
+    cap = Capture(
+        {
+            "removed": [],
+            "freed_bytes": 7,
+            "min_age": "1h0m0s",
+            "dry_run": False,
+            "reembed_spills": ["/data/.reembed-resume/t/i"],
+        }
+    )
+    with _client(cap) as c:
+        resp = c.cleanup_orphans()
+    assert resp.reembed_spills == ["/data/.reembed-resume/t/i"]
+    cap = Capture({"removed": [], "freed_bytes": 0})
+    with _client(cap) as c:
+        assert c.cleanup_orphans().reembed_spills == []
+
+
 async def test_async_cleanup_orphans_stale_files_param() -> None:
     cap = Capture({"removed": [], "freed_bytes": 0})
     async with AsyncClient(

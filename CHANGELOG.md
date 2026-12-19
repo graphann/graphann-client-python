@@ -4,6 +4,16 @@ All notable changes to the `graphann` Python SDK are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.0] - 2026-12-19
+
+### Added
+
+- `CleanupOrphansResponse.reembed_spills`: the abandoned re-embed spill directories that the server sweep removed. Under a dry run it lists the directories the sweep would remove. A response without the field decodes to an empty list.
+
+### Changed
+
+- The vendored spec is from server commit `c28465a1`. It documents that a backup of an index with no data answers 400.
+
 ## [0.16.0] - 2026-12-18
 
 ### Added

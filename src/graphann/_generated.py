@@ -1822,6 +1822,10 @@ class AdminCleanupResponse(BaseModel):
     )
     dry_run: bool = Field(..., description="Echoes whether the sweep was a dry run.")
     stale_files: CleanupStaleFiles | None = None
+    reembed_spills: list[str] | None = Field(
+        None,
+        description="Absolute paths of abandoned re-embed spill directories removed (or, under dry_run, that would be removed).",
+    )
 
 
 class BatchSearchRequest(BaseModel):
