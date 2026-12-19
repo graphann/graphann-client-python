@@ -103,7 +103,22 @@ class RateLimitError(GraphANNError):
 
 
 class ServerError(GraphANNError):
-    """Raised on HTTP 5xx responses."""
+    """Raised on HTTP 5xx responses.
+
+    On HTTP 503 the ``retry_after`` attribute carries the parsed
+    ``Retry-After`` header value in seconds. It is ``None`` when the
+    header is missing and for every other 5xx status.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        retry_after: float | None = None,
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(message, **kwargs)
+        self.retry_after = retry_after
 
 
 class NetworkError(GraphANNError):
@@ -196,13 +211,9 @@ def error_for_response(response: httpx.Response) -> GraphANNError:
         return RateLimitError(message, retry_after=retry_after, **common)
     if 500 <= status < 600:
         if status == 503:
-            # 503 may carry Retry-After (overload guard) — surface it on
-            # the ServerError attribute so callers can honour it.
             from ._http import parse_retry_after
 
             retry_after = parse_retry_after(response.headers.get("Retry-After"))
-            err = ServerError(message, **common)
-            err.retry_after = retry_after  # type: ignore[attr-defined]
-            return err
+            return ServerError(message, retry_after=retry_after, **common)
         return ServerError(message, **common)
     return GraphANNError(message, **common)

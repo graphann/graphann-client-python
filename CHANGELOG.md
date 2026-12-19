@@ -4,6 +4,16 @@ All notable changes to the `graphann` Python SDK are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.0] - 2026-12-19
+
+### Added
+
+- `ServerError.retry_after` carries the `Retry-After` header, in seconds, on HTTP 503. It is `None` when the header is absent and for every other 5xx status. `create_api_key` raises `ConflictError` on HTTP 409. `create_api_key` and `revoke_api_key` raise `ServerError` with `retry_after` on HTTP 503.
+
+### Changed
+
+- The vendored spec is from server commit `15f43538`. The spec text of the two API key operations did not change. A 409 or 503 on them needs a server from v4.154.4 or later.
+
 ## [0.17.0] - 2026-12-19
 
 ### Added
