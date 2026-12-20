@@ -5,7 +5,7 @@ info:
     GraphANN is a storage-efficient vector database. Indexes can persist no
     embeddings on disk and recompute them on-demand during search (the
     'recompute' compression mode), or use scalar/PQ/binary quantized codes
-    for a storage-vs-latency trade-off. Up to 95%+ storage savings at scale.
+    for a storage-vs-latency trade-off.
 
     `info.version` is the server release this document was last checked
     against.
@@ -13,8 +13,8 @@ info:
     ## Concepts
 
     - **Tenant** -- top-level isolation boundary that owns indexes.
-    - **Index** -- a searchable collection of document chunks backed by a
-      CSR graph and product quantizer.
+    - **Index** -- a searchable collection of document chunks, stored in
+      the compression mode of the index.
     - **Document** -- user-supplied text that is chunked, embedded, and
       indexed. Both `text` and `content` fields are accepted (content is
       an alias for text).
@@ -139,7 +139,7 @@ info:
       }
     }
     ```
-  version: "4.91.11"
+  version: "4.163.10"
   license:
     name: Proprietary (commercial — all rights reserved)
   contact:
@@ -893,7 +893,7 @@ paths:
               documents:
                 - text: "GraphANN is a storage-efficient vector database."
                   metadata: {source: readme}
-                - content: "GraphANN achieves up to 95%+ storage savings at scale."
+                - content: "GraphANN recomputes embeddings on demand."
                   repo_id: repo-123
       responses:
         "201":
@@ -2480,8 +2480,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/EmbedSpaceAdminResponse"
               example:
-                server_model: bge-small-en-v1.5
-                server_dimension: 384
+                server_model: embeddinggemma-2
+                server_dimension: 768
                 server_embed_fingerprint: fp_a1b2c3
                 policy: warn
                 counts:
@@ -3143,6 +3143,8 @@ paths:
       responses:
         "204":
           description: Key revoked.
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
@@ -3163,11 +3165,63 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
+  /v1/tenants/{tenantID}/users/{userID}:
+    delete:
+      operationId: deleteUser
+      summary: Delete a user
+      description: |
+        Revokes every API key that the user holds in this tenant and removes the
+        user record when the record belongs to this tenant. A user ID is a label on
+        an API key, so a user that only appears on keys is deleted too. Returns 204
+        on success. Returns 404 when the user has no record and no key in this
+        tenant, so a repeat of the call and the ID of a user of another tenant both
+        answer 404 and change nothing. In a raft cluster each revoke reaches every
+        node. A refused revoke (for example during a leader election) answers 503,
+        and a retry finishes the delete.
+      tags: [API Keys]
+      security:
+        - bearerAuth: []
+          tenantId: []
+        - apiKeyAuth: []
+          tenantId: []
+        - nodeAdminToken: []
+      parameters:
+        - $ref: "#/components/parameters/tenantID"
+        - name: userID
+          in: path
+          required: true
+          description: User identifier (for example `u_abc123`).
+          schema:
+            type: string
+          example: u_abc123
+      responses:
+        "204":
+          description: User deleted and keys revoked.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          description: |
+            In a raft cluster, the catalog took no API key command, for example during a leader election.
+            Some keys of the user can already be revoked. Retry the request. Error code `service_unavailable`.
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
   # ==========================================================================
   # LLM Settings (org-scoped)
   # ==========================================================================
-        '400':
-          $ref: '#/components/responses/BadRequest'
   /v1/orgs/{orgID}/llm-settings:
     get:
       operationId: getLLMSettings
@@ -3822,8 +3876,7 @@ components:
 
             The EFFECTIVE chunk size actually used may be smaller than this
             value: it is also capped by the configured embedding model's
-            token limit (e.g. local_onnx's bundled models cap it around 512
-            bytes), so no chunk is ever built that the model would silently
+            token limit (for example, a local_onnx model with a short input limit), so no chunk is ever built that the model would silently
             truncate. This bound is independent of the [64, 8192] range
             checked here — it depends on which embedding model the index
             uses — so a chunk_size accepted by this validation can still be
@@ -5825,16 +5878,13 @@ components:
     BackupScheduleStatus:
       type: object
       description: |
-        Body of `GET /v1/admin/backups/status`. Mirrors
-        internal/backup.ScheduleStatus. `enabled`, `keep`, `runs_ok` and
-        `runs_failed` are always present in the response -- none of the
-        four carries `omitempty` on the Go struct, so they come back
-        zero-valued (`enabled: false`, `keep: 0`, `runs_ok: 0`,
+        Body of `GET /v1/admin/backups/status`. `enabled`, `keep`, `runs_ok`
+        and `runs_failed` are always present in the response, so they come
+        back zero-valued (`enabled: false`, `keep: 0`, `runs_ok: 0`,
         `runs_failed: 0`) rather than omitted when no --backup-cron
         schedule is configured. Every other field (`schedule`,
         `interval_seconds`, `next_run`, `last_run`, `last_success`,
-        `last_run_ok`) is `omitempty` on the Go side and is absent until
-        the scheduler has actually populated it.
+        `last_run_ok`) is absent until the scheduler has populated it.
       required: [enabled, keep, runs_ok, runs_failed]
       properties:
         enabled:

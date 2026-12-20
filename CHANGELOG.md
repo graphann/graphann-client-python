@@ -4,6 +4,16 @@ All notable changes to the `graphann` Python SDK are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.19.0] - 2026-12-20
+
+### Added
+
+- `delete_user(tenant_id, user_id)` on `Client` and `AsyncClient` calls `DELETE /v1/tenants/{tenantID}/users/{userID}`. It removes the user record and every API key of the user. It returns `None` on HTTP 204 and raises `NotFoundError` on HTTP 404. On HTTP 503 it raises `ServerError` with `retry_after`. A retry finishes the delete.
+
+### Changed
+
+- The vendored spec is from server release v4.167.5 (commit `65f49a70`). It also holds the corrected `reembed_spills` and `Retry-After` text. The only contract change is the new operation `deleteUser`.
+
 ## [0.18.0] - 2026-12-19
 
 ### Added

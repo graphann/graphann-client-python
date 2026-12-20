@@ -17,14 +17,14 @@ metrics hooks, and Pydantic v2 models for every payload.
 
 ## Installation
 
-Install v0.18.0 from GitHub in an active virtual environment:
+Install v0.19.0 from GitHub in an active virtual environment:
 
 ```bash
-python -m pip install 'graphann @ git+https://github.com/graphann/graphann-client-python.git@v0.18.0'
+python -m pip install 'graphann @ git+https://github.com/graphann/graphann-client-python.git@v0.19.0'
 ```
 
 Releases are distributed through GitHub, not PyPI. The
-[v0.18.0 release](https://github.com/graphann/graphann-client-python/releases/tag/v0.18.0)
+[v0.19.0 release](https://github.com/graphann/graphann-client-python/releases/tag/v0.19.0)
 also provides a wheel and source distribution.
 
 ## Quickstart
@@ -121,6 +121,14 @@ client.restore_backup("t_abc", backup_id, "i_new", name="Docs (restored)")
 Ingest over a tenant quota answers HTTP 507, raised as `ServerError` with
 `code == "insufficient_storage"`. `graphann.models.ErrorCode` lists every
 server error code.
+
+```python
+client.delete_user("t_abc", "u_1")   # user record and all its API keys; returns None
+```
+
+`delete_user` raises `NotFoundError` when the tenant holds no record and no
+key of the user. On HTTP 503 the `ServerError` carries `retry_after`, and a
+retry finishes the delete.
 
 ## Asynchronous usage
 

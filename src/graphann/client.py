@@ -1331,6 +1331,17 @@ class Client:
         data = self._request("DELETE", f"/v1/tenants/{tenant_id}/api-keys/{key_id}")
         return data if isinstance(data, dict) else {}
 
+    def delete_user(self, tenant_id: str, user_id: str) -> None:
+        """``DELETE /v1/tenants/{tenantID}/users/{userID}`` — admin only.
+
+        Removes the user record and every API key of the user. Returns nothing
+        on HTTP 204. Raises :class:`graphann.errors.NotFoundError` when the
+        tenant holds no record and no key of the user. On HTTP 503 the
+        :class:`graphann.errors.ServerError` carries ``retry_after``, and a
+        retry finishes the delete.
+        """
+        self._request("DELETE", f"/v1/tenants/{tenant_id}/users/{user_id}")
+
     # ==================================================================
     # License
     # ==================================================================

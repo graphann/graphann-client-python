@@ -1192,6 +1192,11 @@ class AsyncClient:
         )
         return data if isinstance(data, dict) else {}
 
+    async def delete_user(self, tenant_id: str, user_id: str) -> None:
+        """``DELETE /v1/tenants/{tenantID}/users/{userID}``. See
+        :meth:`graphann.client.Client.delete_user`."""
+        await self._request("DELETE", f"/v1/tenants/{tenant_id}/users/{user_id}")
+
     # ==================================================================
     # License
     # ==================================================================

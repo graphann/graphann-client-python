@@ -11,7 +11,7 @@ variant returns awaitables and yields async iterators for pagination.
 ## Install
 
 ```bash
-pip install graphann==0.18.0
+pip install graphann==0.19.0
 ```
 
 Requires Python 3.10+, httpx 0.27+, Pydantic 2.5+.
@@ -295,6 +295,7 @@ for item in listing.api_keys:          # wrapper field is "api_keys"
     print(item.id, item.name, item.user_id, item.last_used_at)
 
 client.revoke_api_key("t_abc", key.id)
+client.delete_user("t_abc", "u_1")     # removes the user record and all its keys; returns None
 ```
 
 `ApiKey` fields: `id`, `name`, `user_id`, `created_at`, `last_used_at`,

@@ -105,6 +105,7 @@ OPERATIONS: dict[str, Call] = {
     "createAPIKey": lambda c: c.create_api_key(T, name="ci"),
     "listAPIKeys": lambda c: c.list_api_keys(T),
     "revokeAPIKey": lambda c: c.revoke_api_key(T, "k1"),
+    "deleteUser": lambda c: c.delete_user(T, U),
     "getLLMSettings": lambda c: c.get_llm_settings(ORG),
     "updateLLMSettings": lambda c: c.update_llm_settings(ORG, {"model": "m"}),
     "deleteLLMSettings": lambda c: c.delete_llm_settings(ORG),
