@@ -7,8 +7,10 @@ info:
     'recompute' compression mode), or use scalar/PQ/binary quantized codes
     for a storage-vs-latency trade-off.
 
-    `info.version` is the server release this document was last checked
-    against.
+    `info.version` is the revision of this document. It is not the server
+    release. The server release that carries a copy of this document is the
+    git tag that contains its commit, and a client that vendors the document
+    records that tag.
 
     ## Concepts
 
@@ -1097,6 +1099,8 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '507':
           $ref: '#/components/responses/InsufficientStorage'
+        '429':
+          $ref: '#/components/responses/QuotaExceeded'
   /v1/tenants/{tenantID}/indexes/{indexID}/documents/{docID}:
     get:
       operationId: getDocument
@@ -1921,6 +1925,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '507':
           $ref: '#/components/responses/InsufficientStorage'
+        '429':
+          $ref: '#/components/responses/QuotaExceeded'
   /v1/orgs/{orgID}/users/{userID}/search:
     post:
       operationId: searchMultiIndex

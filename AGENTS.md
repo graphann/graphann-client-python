@@ -11,7 +11,7 @@ variant returns awaitables and yields async iterators for pagination.
 ## Install
 
 ```bash
-pip install graphann==0.19.0
+pip install graphann==0.19.1
 ```
 
 Requires Python 3.10+, httpx 0.27+, Pydantic 2.5+.
@@ -323,7 +323,7 @@ try:
 except NotFoundError:
     ...
 except RateLimitError as exc:
-    print(exc.retry_after)            # seconds; the SDK already retried per max_retries
+    print(exc.retry_after)            # seconds; already retried, except quota_exceeded
 except ValidationError:
     ...                               # 400, e.g. mixed vector/non-vector batch
 ```

@@ -35,6 +35,7 @@ from ._http import (
     RequestPlan,
     backup_list_params,
     build_request,
+    is_quota_exceeded,
     is_retriable_transport_error,
     parse_retry_after,
     process_response,
@@ -190,7 +191,8 @@ class Client:
 
         Retries are applied to:
 
-        - HTTP 429 (rate-limited) — ``Retry-After`` is honoured.
+        - HTTP 429 (rate-limited) — ``Retry-After`` is honoured. A
+          ``quota_exceeded`` 429 is not retried.
         - HTTP 502, 503, 504 — same backoff schedule.
         - Transport errors (``httpx.ConnectError``, timeouts, etc.).
         """
@@ -226,6 +228,7 @@ class Client:
             if (
                 status in self._retry.retry_on_status
                 and attempt < self._retry.max_retries
+                and not is_quota_exceeded(response)
             ):
                 retry_after: float | None = None
                 if status in (429, 503):

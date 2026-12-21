@@ -4,6 +4,18 @@ All notable changes to the `graphann` Python SDK are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [0.19.1] - 2026-12-21
+
+### Fixed
+
+- The SDK does not retry HTTP 429 with the error code `quota_exceeded`, because a retry cannot clear a quota. It still retries other 429 responses. The error type does not change.
+
+### Changed
+
+- The vendored spec is from server commit `5c925133` (release v4.172.49). It adds the 429 `QuotaExceeded` response to two operations.
+
 ## [0.19.0] - 2026-12-20
 
 ### Added

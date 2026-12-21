@@ -17,14 +17,14 @@ metrics hooks, and Pydantic v2 models for every payload.
 
 ## Installation
 
-Install v0.19.0 from GitHub in an active virtual environment:
+Install v0.19.1 from GitHub in an active virtual environment:
 
 ```bash
-python -m pip install 'graphann @ git+https://github.com/graphann/graphann-client-python.git@v0.19.0'
+python -m pip install 'graphann @ git+https://github.com/graphann/graphann-client-python.git@v0.19.1'
 ```
 
 Releases are distributed through GitHub, not PyPI. The
-[v0.19.0 release](https://github.com/graphann/graphann-client-python/releases/tag/v0.19.0)
+[v0.19.1 release](https://github.com/graphann/graphann-client-python/releases/tag/v0.19.1)
 also provides a wheel and source distribution.
 
 ## Quickstart
@@ -177,6 +177,7 @@ except AuthenticationError:
 
 - **Retries.** Exponential backoff with full jitter on `429`, `502`, `503`,
   `504` and transport errors. The server's `Retry-After` header is honoured.
+  A 429 with the code `quota_exceeded` is not retried.
 - **Singleflight.** Identical concurrent search calls collapse to a
   single upstream request so a thundering herd never reaches the
   database.

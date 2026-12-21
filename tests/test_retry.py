@@ -10,7 +10,7 @@ from unittest.mock import patch
 import pytest
 from pytest_httpx import HTTPXMock
 
-from graphann import Client
+from graphann import AsyncClient, Client
 from graphann._retry import RetryPolicy, compute_delay
 from graphann.errors import RateLimitError
 
@@ -166,3 +166,41 @@ def test_no_retry_on_400(
     assert len(httpx_mock.get_requests()) == 1
     body = json.loads(httpx_mock.get_requests()[0].content)
     assert body == {"name": "x"}
+
+
+@pytest.mark.parametrize(
+    ("code", "requests"), [("quota_exceeded", 1), ("rate_limited", 3)]
+)
+def test_429_retry_depends_on_error_code(
+    httpx_mock: HTTPXMock, url: str, fast_sleep: list[float], code: str, requests: int
+) -> None:
+    for _ in range(requests):
+        httpx_mock.add_response(
+            status_code=429, json={"error": {"code": code, "message": "refused"}}
+        )
+    with (
+        Client(base_url=url, api_key="k", tenant_id="t", max_retries=2) as c,
+        pytest.raises(RateLimitError),
+    ):
+        c.list_tenants()
+    assert len(httpx_mock.get_requests()) == requests
+
+
+@pytest.mark.parametrize(
+    ("code", "requests"), [("quota_exceeded", 1), ("rate_limited", 3)]
+)
+async def test_async_429_retry_depends_on_error_code(
+    httpx_mock: HTTPXMock, url: str, code: str, requests: int
+) -> None:
+    for _ in range(requests):
+        httpx_mock.add_response(
+            status_code=429,
+            json={"error": {"code": code, "message": "refused"}},
+            headers={"Retry-After": "0"},
+        )
+    async with AsyncClient(
+        base_url=url, api_key="k", tenant_id="t", max_retries=2
+    ) as c:
+        with pytest.raises(RateLimitError):
+            await c.list_tenants()
+    assert len(httpx_mock.get_requests()) == requests

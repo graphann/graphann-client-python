@@ -257,6 +257,16 @@ def wrap_transport_error(exc: Exception) -> NetworkError:
     return NetworkError(str(exc) or type(exc).__name__)
 
 
+def is_quota_exceeded(response: httpx.Response) -> bool:
+    """Tell a quota 429, which never clears on retry, from a rate limit."""
+    if response.status_code != 429:
+        return False
+    try:
+        return bool(response.json()["error"]["code"] == "quota_exceeded")
+    except (ValueError, KeyError, TypeError):
+        return False
+
+
 # Internal helper exposed for tests: indicates whether a transport failure
 # should be retried (we retry connect/read errors but not, e.g., invalid
 # URL exceptions which are caller bugs).

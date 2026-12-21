@@ -36,6 +36,7 @@ from ._http import (
     RequestPlan,
     backup_list_params,
     build_request,
+    is_quota_exceeded,
     is_retriable_transport_error,
     parse_retry_after,
     process_response,
@@ -194,6 +195,7 @@ class AsyncClient:
             if (
                 status in self._retry.retry_on_status
                 and attempt < self._retry.max_retries
+                and not is_quota_exceeded(response)
             ):
                 retry_after: float | None = None
                 if status in (429, 503):
