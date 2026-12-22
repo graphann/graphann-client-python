@@ -115,7 +115,7 @@ def test_sync_mutations_invalidate_cached_reads(mutation: str) -> None:
     ) as client:
         assert client.list_tenants()[0].id == "old"
         if mutation == "create_api_key":
-            client.create_api_key("t", name="key")
+            client.create_api_key("t", name="key", user_id="u_1")
         elif mutation == "revoke_api_key":
             client.revoke_api_key("t", "key")
         else:
@@ -154,7 +154,7 @@ async def test_async_mutations_invalidate_cached_reads(mutation: str) -> None:
     ) as client:
         assert (await client.list_tenants())[0].id == "old"
         if mutation == "create_api_key":
-            await client.create_api_key("t", name="key")
+            await client.create_api_key("t", name="key", user_id="u_1")
         elif mutation == "revoke_api_key":
             await client.revoke_api_key("t", "key")
         else:

@@ -32,6 +32,7 @@ SPEC_PATH = _spec_path
 HTTP_METHODS = ("get", "post", "put", "patch", "delete")
 
 T, IDX, ORG, U = "t1", "i1", "o1", "u1"  # tenant, index, org, user IDs
+DOC, CHUNK, RES, BKP, KEY, JOB = "d1", "7", "r1", "b1", "k1", "j1"
 _DOC = {"id": "d1", "text": "hello"}
 _ORG_DOC = {"resource_id": "d1", "text": "hello"}
 
@@ -59,10 +60,10 @@ OPERATIONS: dict[str, Call] = {
     "addDocuments": lambda c: c.add_documents(T, IDX, [_DOC]),
     "bulkDeleteDocuments": lambda c: c.bulk_delete_documents(T, IDX, [1]),
     "bulkDeleteByExternalIDs": lambda c: c.bulk_delete_by_external_ids(T, IDX, ["d1"]),
-    "upsertResource": lambda c: c.upsert_resource(T, IDX, "r1", "text"),
-    "getDocument": lambda c: c.get_document(T, IDX, "d1"),
-    "deleteDocument": lambda c: c.delete_document(T, IDX, "d1"),
-    "getChunk": lambda c: c.get_chunk(T, IDX, 7),
+    "upsertResource": lambda c: c.upsert_resource(T, IDX, RES, "text"),
+    "getDocument": lambda c: c.get_document(T, IDX, DOC),
+    "deleteDocument": lambda c: c.delete_document(T, IDX, DOC),
+    "getChunk": lambda c: c.get_chunk(T, IDX, CHUNK),
     "deleteChunk": lambda c: c.delete_chunks(T, IDX, [7]),
     "search": lambda c: c.search(T, IDX, query="q"),
     "batchSearch": lambda c: c.batch_search(T, IDX, [{"query": "q"}]),
@@ -86,7 +87,7 @@ OPERATIONS: dict[str, Call] = {
         T, IDX, embedding_backend="ollama", model="m", dimension=8
     ),
     "listAllJobs": lambda c: c.list_jobs(),
-    "getJob": lambda c: c.get_job("j1"),
+    "getJob": lambda c: c.get_job(JOB),
     "listTenantJobs": lambda c: c.list_jobs(T),
     "runIndexGC": lambda c: c.run_index_gc(T, IDX),
     "runGlobalGC": lambda c: c.run_admin_gc(),
@@ -100,11 +101,11 @@ OPERATIONS: dict[str, Call] = {
     "clusterHealth": lambda c: c.get_cluster_health(),
     "createBackup": lambda c: c.create_backup(T, IDX),
     "listBackups": lambda c: c.list_backups(T),
-    "restoreBackup": lambda c: c.restore_backup(T, "b1", dest_index="dst"),
-    "deleteBackup": lambda c: c.delete_backup(T, "b1"),
-    "createAPIKey": lambda c: c.create_api_key(T, name="ci"),
+    "restoreBackup": lambda c: c.restore_backup(T, BKP, dest_index="dst"),
+    "deleteBackup": lambda c: c.delete_backup(T, BKP),
+    "createAPIKey": lambda c: c.create_api_key(T, name="ci", user_id=U),
     "listAPIKeys": lambda c: c.list_api_keys(T),
-    "revokeAPIKey": lambda c: c.revoke_api_key(T, "k1"),
+    "revokeAPIKey": lambda c: c.revoke_api_key(T, KEY),
     "deleteUser": lambda c: c.delete_user(T, U),
     "getLLMSettings": lambda c: c.get_llm_settings(ORG),
     "updateLLMSettings": lambda c: c.update_llm_settings(ORG, {"model": "m"}),

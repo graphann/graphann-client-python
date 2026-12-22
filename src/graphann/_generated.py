@@ -1586,15 +1586,32 @@ class RestoreBackupRequest(BaseModel):
         None,
         description='Display name for the restored index. Defaults to "<source name> (restored)" when omitted.',
     )
+    apply_later_deletes: bool | None = Field(
+        False,
+        description="Also remove from the restored index the document IDs that the source index no longer holds.\nThe server cannot do this when the source index is gone, was created after the backup, or\nwhen it runs with --raft. The restore still succeeds and `later_deletes` is `not_applied`.\n",
+    )
 
 
 class Status11(Enum):
     restored = "restored"
 
 
+class LaterDeletes(Enum):
+    applied = "applied"
+    not_applied = "not_applied"
+
+
 class RestoreBackupResponse(BaseModel):
     status: Status11 | None = None
     index_id: str | None = None
+    later_deletes: LaterDeletes | None = None
+    warning: str | None = Field(
+        None,
+        description="Always set. States what the restored index can hold that was deleted or changed after the backup.",
+    )
+    deleted_ids: int | None = Field(
+        None, description="Number of document IDs removed by apply_later_deletes."
+    )
 
 
 class Status12(Enum):

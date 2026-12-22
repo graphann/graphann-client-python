@@ -448,7 +448,7 @@ NULL_RESULTS_PATH = "/v1/orgs/o1/users/u1/search"
     [{"query": "q"}, {"vector": [0.1, 0.2]}, {"related_to": "doc-1"}],
 )
 def test_search_decodes_null_results_as_empty(kwargs: dict[str, Any]) -> None:
-    # Servers before the GRAPH-392 fix send "results": null when nothing matches.
+    # Servers before v4.151.90 send "results": null when nothing matches.
     cap = Capture({"results": None, "total": 0})
     with _client(cap) as c:
         resp = c.search_full("t1", "i1", **kwargs)

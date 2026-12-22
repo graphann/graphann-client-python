@@ -7,10 +7,10 @@ server repository. It is the single input every client SDK generates from.
 |---|---|
 | Source repo | `graphann` |
 | Source path | `api/openapi/spec.yaml` |
-| Vendored from commit | `5c925133` |
-| Vendored on | 2026-12-21 |
-| sha256 | `13ff885e9ca03b3a9bdd79e7c9244feb…` (first 32 chars) |
-| Lines | 6535 |
+| Vendored from commit | `dc7f198c` |
+| Vendored on | 2026-12-22 |
+| sha256 | `0486fe53a15970bb58504b205bafd30b…` (first 32 chars) |
+| Lines | 6566 |
 
 ## Why it is vendored rather than referenced
 
@@ -44,4 +44,4 @@ Nothing here proves the vendored copy still matches upstream — only that each 
 the vendored copy. Drift between this file and the server is caught by re-running
 `vendor-spec.sh` and seeing a non-empty diff. The server side has its own guarantee that
 the spec matches the code: `TestSpecCoversAllRegisteredRoutes` (routes) and
-`TestSpecSchemasMatchGoStructs` (schemas) in `internal/server`.
+`TestSpecSchemasMatchGoStructs` (schemas).

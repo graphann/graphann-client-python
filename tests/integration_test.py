@@ -51,7 +51,7 @@ def test_full_ingest_and_search_round_trip() -> None:
                 idx.id,
                 [
                     {"id": "a", "text": "vector databases enable semantic search"},
-                    {"id": "b", "text": "graphann uses LEANN-style storage savings"},
+                    {"id": "b", "text": "graphann recomputes embeddings"},
                 ],
             )
             # Allow a moment for any async indexing on smaller boxes.

@@ -186,6 +186,18 @@ async def test_async_get_chunk_returns_typed_model() -> None:
 
 
 @pytest.mark.asyncio
+async def test_async_get_chunk_accepts_ingest_uuid() -> None:
+    chunk_uuid = "0190f5fe-7c1a-7c3e-9a55-3f1d2b4c5d6e"
+    with respx.mock() as mock:
+        mock.get(f"{URL}/v1/tenants/t_unit/indexes/i_1/chunks/{chunk_uuid}").mock(
+            return_value=httpx.Response(200, json={"chunk_id": 42, "text": "fox"})
+        )
+        async with make_client() as c:
+            chunk = await c.get_chunk("t_unit", "i_1", chunk_uuid)
+    assert chunk.chunk_id == 42
+
+
+@pytest.mark.asyncio
 async def test_async_delete_chunks_sends_id_list() -> None:
     import json
 
@@ -461,25 +473,12 @@ async def test_async_create_api_key_sends_user_id_name_parses_plaintext() -> Non
 
 
 @pytest.mark.asyncio
-async def test_async_create_api_key_empty_user_id_still_sent() -> None:
-    import json
-
+async def test_async_create_api_key_requires_user_id() -> None:
     with respx.mock() as mock:
-        route = mock.post(f"{URL}/v1/tenants/t_unit/api-keys").mock(
-            return_value=httpx.Response(
-                201,
-                json={
-                    "id": "k_2",
-                    "name": "tenant-key",
-                    "user_id": "",
-                    "plaintext": "x",
-                },
-            )
-        )
         async with make_client() as c:
-            await c.create_api_key("t_unit", name="tenant-key")
-    body = json.loads(route.calls.last.request.content)
-    assert body == {"user_id": "", "name": "tenant-key"}
+            with pytest.raises(TypeError, match="user_id"):
+                await c.create_api_key("t_unit", name="tenant-key")  # type: ignore[call-arg]
+        assert not mock.calls
 
 
 @pytest.mark.asyncio

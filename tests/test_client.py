@@ -6,9 +6,11 @@ import gzip
 import json
 
 import pytest
+from pydantic import ValidationError as PydanticValidationError
 from pytest_httpx import HTTPXMock
 
 from graphann import Client
+from graphann import models as M
 from graphann.errors import (
     AuthenticationError,
     AuthorizationError,
@@ -513,6 +515,29 @@ def test_get_chunk_returns_typed_model(httpx_mock: HTTPXMock, url: str) -> None:
     assert chunk.end == 84
 
 
+def test_get_chunk_accepts_ingest_uuid(httpx_mock: HTTPXMock, url: str) -> None:
+    chunk_uuid = "0190f5fe-7c1a-7c3e-9a55-3f1d2b4c5d6e"
+    httpx_mock.add_response(
+        url=f"{url}/v1/tenants/t_unit/indexes/i_1/chunks/{chunk_uuid}",
+        method="GET",
+        json={"chunk_id": 42, "text": "fox"},
+    )
+    with make_client(url) as c:
+        chunk = c.get_chunk("t_unit", "i_1", chunk_uuid)
+    assert chunk.chunk_id == 42
+
+
+def test_get_chunk_compacted_uuid_raises_not_found(
+    httpx_mock: HTTPXMock, url: str
+) -> None:
+    httpx_mock.add_response(
+        status_code=404,
+        json={"error": {"code": "not_found", "message": "Chunk not found"}},
+    )
+    with make_client(url) as c, pytest.raises(NotFoundError):
+        c.get_chunk("t_unit", "i_1", "0190f5fe-7c1a-7c3e-9a55-3f1d2b4c5d6e")
+
+
 def test_delete_chunks_sends_id_list_to_placeholder_path(
     httpx_mock: HTTPXMock, url: str
 ) -> None:
@@ -874,26 +899,19 @@ def test_create_api_key_sends_user_id_and_name_parses_plaintext(
     req = httpx_mock.get_request()
     assert req is not None
     body = json.loads(req.content)
-    # Server reads both fields; user_id may be empty but is always sent.
+    # Both fields are always sent.
     assert body == {"user_id": "u_1", "name": "ci-key"}
 
 
-def test_create_api_key_empty_user_id_still_sent(
-    httpx_mock: HTTPXMock, url: str
-) -> None:
-    httpx_mock.add_response(
-        url=f"{url}/v1/tenants/t_unit/api-keys",
-        method="POST",
-        json={"id": "k_2", "name": "tenant-key", "user_id": "", "plaintext": "x"},
-        status_code=201,
-    )
-    with make_client(url) as c:
-        c.create_api_key("t_unit", name="tenant-key")
+def test_create_api_key_requires_user_id(httpx_mock: HTTPXMock, url: str) -> None:
+    with make_client(url) as c, pytest.raises(TypeError, match="user_id"):
+        c.create_api_key("t_unit", name="tenant-key")  # type: ignore[call-arg]
+    assert httpx_mock.get_requests() == []
 
-    req = httpx_mock.get_request()
-    assert req is not None
-    body = json.loads(req.content)
-    assert body == {"user_id": "", "name": "tenant-key"}
+
+def test_create_api_key_request_requires_user_id() -> None:
+    with pytest.raises(PydanticValidationError, match="user_id"):
+        M.CreateApiKeyRequest(name="tenant-key")  # type: ignore[call-arg]
 
 
 def test_list_api_keys_parses_api_keys_wrapper(httpx_mock: HTTPXMock, url: str) -> None:

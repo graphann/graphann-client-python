@@ -12,7 +12,6 @@ import time
 from collections.abc import Iterable, Mapping
 from types import TracebackType
 from typing import TYPE_CHECKING, Any, Literal, TypeVar
-from urllib.parse import quote
 
 if TYPE_CHECKING:
     # ``typing.Self`` lands in 3.11; ``typing_extensions`` is shipped by
@@ -39,6 +38,7 @@ from ._http import (
     is_quota_exceeded,
     is_retriable_transport_error,
     parse_retry_after,
+    path_segment,
     process_response,
     safe_metrics,
     wrap_transport_error,
@@ -309,11 +309,13 @@ class AsyncClient:
         return self._validate(M.Tenant, data)
 
     async def get_tenant(self, tenant_id: str) -> M.Tenant:
-        data = await self._request("GET", f"/v1/tenants/{tenant_id}", cacheable=True)
+        data = await self._request(
+            "GET", f"/v1/tenants/{path_segment(tenant_id)}", cacheable=True
+        )
         return self._validate(M.Tenant, data)
 
     async def delete_tenant(self, tenant_id: str) -> dict[str, Any]:
-        data = await self._request("DELETE", f"/v1/tenants/{tenant_id}")
+        data = await self._request("DELETE", f"/v1/tenants/{path_segment(tenant_id)}")
 
         return data if isinstance(data, dict) else {}
 
@@ -324,7 +326,9 @@ class AsyncClient:
     async def get_tenant_quota(self, tenant_id: str) -> M.TenantQuotaResponse:
         """``GET /v1/tenants/{tenantID}/quota``. See
         :meth:`graphann.client.Client.get_tenant_quota`."""
-        data = await self._request("GET", f"/v1/tenants/{tenant_id}/quota")
+        data = await self._request(
+            "GET", f"/v1/tenants/{path_segment(tenant_id)}/quota"
+        )
         return self._validate(M.TenantQuotaResponse, data)
 
     async def update_tenant_quota(
@@ -333,12 +337,14 @@ class AsyncClient:
         """``PUT /v1/tenants/{tenantID}/quota``. See
         :meth:`graphann.client.Client.update_tenant_quota`."""
         body = self._dump(M.UpdateTenantQuotaRequest(max_storage_gb=max_storage_gb))
-        data = await self._request("PUT", f"/v1/tenants/{tenant_id}/quota", body=body)
+        data = await self._request(
+            "PUT", f"/v1/tenants/{path_segment(tenant_id)}/quota", body=body
+        )
         return self._validate(M.TenantQuotaResponse, data)
 
     async def list_indexes(self, tenant_id: str) -> list[M.Index]:
         data = await self._request(
-            "GET", f"/v1/tenants/{tenant_id}/indexes", cacheable=True
+            "GET", f"/v1/tenants/{path_segment(tenant_id)}/indexes", cacheable=True
         )
         return self._validate(M.IndexList, data).indexes
 
@@ -382,14 +388,16 @@ class AsyncClient:
             )
         )
         data = await self._request(
-            "POST", f"/v1/tenants/{tenant_id}/indexes", body=body
+            "POST", f"/v1/tenants/{path_segment(tenant_id)}/indexes", body=body
         )
 
         return self._validate(M.Index, data)
 
     async def get_index(self, tenant_id: str, index_id: str) -> M.Index:
         data = await self._request(
-            "GET", f"/v1/tenants/{tenant_id}/indexes/{index_id}", cacheable=True
+            "GET",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}",
+            cacheable=True,
         )
         return self._validate(M.Index, data)
 
@@ -441,23 +449,30 @@ class AsyncClient:
             )
         )
         data = await self._request(
-            "PATCH", f"/v1/tenants/{tenant_id}/indexes/{index_id}", body=body
+            "PATCH",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}",
+            body=body,
         )
 
         return self._validate(M.Index, data)
 
     async def delete_index(self, tenant_id: str, index_id: str) -> None:
-        await self._request("DELETE", f"/v1/tenants/{tenant_id}/indexes/{index_id}")
+        await self._request(
+            "DELETE",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}",
+        )
 
     async def get_index_status(self, tenant_id: str, index_id: str) -> M.IndexStatus:
         data = await self._request(
-            "GET", f"/v1/tenants/{tenant_id}/indexes/{index_id}/status"
+            "GET",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/status",
         )
         return self._validate(M.IndexStatus, data)
 
     async def get_live_stats(self, tenant_id: str, index_id: str) -> M.LiveIndexStats:
         data = await self._request(
-            "GET", f"/v1/tenants/{tenant_id}/indexes/{index_id}/live-stats"
+            "GET",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/live-stats",
         )
         return self._validate(M.LiveIndexStats, data)
 
@@ -471,7 +486,8 @@ class AsyncClient:
         compaction is already in flight — treat as retryable.
         """
         data = await self._request(
-            "POST", f"/v1/tenants/{tenant_id}/indexes/{index_id}/compact"
+            "POST",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/compact",
         )
         return data if isinstance(data, dict) else {}
 
@@ -479,7 +495,7 @@ class AsyncClient:
         """``POST .../indexes/compact-all``. See
         :meth:`graphann.client.Client.compact_all_indexes`."""
         data = await self._request(
-            "POST", f"/v1/tenants/{tenant_id}/indexes/compact-all"
+            "POST", f"/v1/tenants/{path_segment(tenant_id)}/indexes/compact-all"
         )
 
         return self._validate(M.CompactAllResponse, data)
@@ -491,7 +507,8 @@ class AsyncClient:
         ``defer_save`` / ``bulk`` ingest options.
         """
         data = await self._request(
-            "POST", f"/v1/tenants/{tenant_id}/indexes/{index_id}/flush"
+            "POST",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/flush",
         )
 
         return self._validate(M.FlushResponse, data)
@@ -506,14 +523,16 @@ class AsyncClient:
         compaction is in progress.
         """
         data = await self._request(
-            "POST", f"/v1/tenants/{tenant_id}/indexes/{index_id}/rebuild-graph"
+            "POST",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/rebuild-graph",
         )
 
         return self._validate(M.RebuildGraphResponse, data)
 
     async def clear_index(self, tenant_id: str, index_id: str) -> dict[str, Any]:
         data = await self._request(
-            "POST", f"/v1/tenants/{tenant_id}/indexes/{index_id}/clear"
+            "POST",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/clear",
         )
 
         return data if isinstance(data, dict) else {}
@@ -544,7 +563,7 @@ class AsyncClient:
             payload["bulk"] = bulk
         data = await self._request(
             "POST",
-            f"/v1/tenants/{tenant_id}/indexes/{index_id}/documents",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/documents",
             body=payload,
         )
 
@@ -559,7 +578,7 @@ class AsyncClient:
         payload = {"documents": self._document_payload(documents)}
         data = await self._request(
             "POST",
-            f"/v1/tenants/{tenant_id}/indexes/{index_id}/import",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/import",
             body=payload,
         )
 
@@ -569,7 +588,8 @@ class AsyncClient:
         self, tenant_id: str, index_id: str
     ) -> M.PendingStatus:
         data = await self._request(
-            "GET", f"/v1/tenants/{tenant_id}/indexes/{index_id}/pending"
+            "GET",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/pending",
         )
         return self._validate(M.PendingStatus, data)
 
@@ -577,14 +597,16 @@ class AsyncClient:
         self, tenant_id: str, index_id: str
     ) -> M.ProcessPendingResponse:
         data = await self._request(
-            "POST", f"/v1/tenants/{tenant_id}/indexes/{index_id}/process"
+            "POST",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/process",
         )
 
         return self._validate(M.ProcessPendingResponse, data)
 
     async def clear_pending(self, tenant_id: str, index_id: str) -> dict[str, Any]:
         data = await self._request(
-            "DELETE", f"/v1/tenants/{tenant_id}/indexes/{index_id}/pending"
+            "DELETE",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/pending",
         )
         return data if isinstance(data, dict) else {}
 
@@ -593,7 +615,7 @@ class AsyncClient:
     ) -> M.Document:
         data = await self._request(
             "GET",
-            f"/v1/tenants/{tenant_id}/indexes/{index_id}/documents/{document_id}",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/documents/{path_segment(document_id)}",
         )
         return self._validate(M.Document, data)
 
@@ -602,7 +624,7 @@ class AsyncClient:
     ) -> dict[str, Any]:
         data = await self._request(
             "DELETE",
-            f"/v1/tenants/{tenant_id}/indexes/{index_id}/documents/{document_id}",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/documents/{path_segment(document_id)}",
         )
 
         return data if isinstance(data, dict) else {}
@@ -625,7 +647,7 @@ class AsyncClient:
                 params["cursor"] = cursor
             data = await self._request(
                 "GET",
-                f"/v1/tenants/{tenant_id}/indexes/{index_id}/documents",
+                f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/documents",
                 params=params,
             )
             page = self._validate(M.DocumentListPage, data)
@@ -639,7 +661,7 @@ class AsyncClient:
         body = self._dump(M.BulkDeleteRequest(document_ids=document_ids))
         data = await self._request(
             "DELETE",
-            f"/v1/tenants/{tenant_id}/indexes/{index_id}/documents",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/documents",
             body=body,
         )
 
@@ -651,7 +673,7 @@ class AsyncClient:
         body = self._dump(M.BulkDeleteByExternalIdsRequest(external_ids=external_ids))
         data = await self._request(
             "DELETE",
-            f"/v1/tenants/{tenant_id}/indexes/{index_id}/documents/by-external-id",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/documents/by-external-id",
             body=body,
         )
 
@@ -684,7 +706,7 @@ class AsyncClient:
         """``POST /v1/tenants/{tenantID}/indexes/{indexID}/gc``."""
         data = await self._request(
             "POST",
-            f"/v1/tenants/{tenant_id}/indexes/{index_id}/gc",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/gc",
         )
         return self._validate(M.GCResponse, data)
 
@@ -700,10 +722,18 @@ class AsyncClient:
     async def get_chunk(
         self, tenant_id: str, index_id: str, chunk_id: int | str
     ) -> M.Chunk:
-        """``GET /v1/tenants/{tenantID}/indexes/{indexID}/chunks/{chunkID}``."""
+        """``GET /v1/tenants/{tenantID}/indexes/{indexID}/chunks/{chunkID}``.
+
+        ``chunk_id`` is the integer chunk ID, or a UUID from the ``chunk_ids``
+        that ingest returns. A UUID stops working when the server compacts the
+        chunk: the call then raises ``NotFoundError``. On a sharded index it can
+        also raise ``NotFoundError`` when another node holds the chunk. Servers
+        before v4.174.24 answer 400 to a UUID. The ``chunk_id`` of the response
+        is always the integer ID.
+        """
         data = await self._request(
             "GET",
-            f"/v1/tenants/{tenant_id}/indexes/{index_id}/chunks/{chunk_id}",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/chunks/{path_segment(chunk_id)}",
         )
         return self._validate(M.Chunk, data)
 
@@ -720,7 +750,7 @@ class AsyncClient:
         body = {"chunk_ids": list(chunk_ids)}
         data = await self._request(
             "DELETE",
-            f"/v1/tenants/{tenant_id}/indexes/{index_id}/chunks/0",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/chunks/0",
             body=body,
         )
 
@@ -867,7 +897,7 @@ class AsyncClient:
         )
         data = await self._request(
             "POST",
-            f"/v1/tenants/{tenant_id}/indexes/{index_id}/search",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/search",
             body=self._dump(body),
             read_only=True,
             cacheable=cache,
@@ -902,7 +932,7 @@ class AsyncClient:
                 raise TypeError(f"unsupported query type: {type(q).__name__}")
         data = await self._request(
             "POST",
-            f"/v1/tenants/{tenant_id}/indexes/{index_id}/search/batch",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/search/batch",
             body={"queries": payload},
             read_only=True,
         )
@@ -946,7 +976,7 @@ class AsyncClient:
         )
         data = await self._request(
             "PUT",
-            f"/v1/tenants/{tenant_id}/indexes/{index_id}/resources/{quote(resource_id, safe='')}",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/resources/{path_segment(resource_id)}",
             body=body,
         )
 
@@ -980,7 +1010,9 @@ class AsyncClient:
             "shared": shared,
             "documents": payload_docs,
         }
-        data = await self._request("POST", f"/v1/orgs/{org_id}/documents", body=body)
+        data = await self._request(
+            "POST", f"/v1/orgs/{path_segment(org_id)}/documents", body=body
+        )
 
         return self._validate(M.OrgSyncResponse, data)
 
@@ -1012,7 +1044,7 @@ class AsyncClient:
         )
         data = await self._request(
             "POST",
-            f"/v1/orgs/{org_id}/users/{user_id}/search",
+            f"/v1/orgs/{path_segment(org_id)}/users/{path_segment(user_id)}/search",
             body=self._dump(body),
             read_only=True,
             cacheable=cache,
@@ -1022,13 +1054,15 @@ class AsyncClient:
 
     async def list_user_indexes(self, org_id: str, user_id: str) -> M.OrgIndexList:
         data = await self._request(
-            "GET", f"/v1/orgs/{org_id}/users/{user_id}/indexes", cacheable=True
+            "GET",
+            f"/v1/orgs/{path_segment(org_id)}/users/{path_segment(user_id)}/indexes",
+            cacheable=True,
         )
         return self._validate(M.OrgIndexList, data)
 
     async def list_shared_indexes(self, org_id: str) -> M.OrgIndexList:
         data = await self._request(
-            "GET", f"/v1/orgs/{org_id}/shared/indexes", cacheable=True
+            "GET", f"/v1/orgs/{path_segment(org_id)}/shared/indexes", cacheable=True
         )
         return self._validate(M.OrgIndexList, data)
 
@@ -1058,14 +1092,14 @@ class AsyncClient:
         )
         data = await self._request(
             "PATCH",
-            f"/v1/tenants/{tenant_id}/indexes/{index_id}/embedding-model",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/embedding-model",
             body=body,
         )
 
         return self._validate(M.HotModelSwitchResponse, data)
 
     async def get_job(self, job_id: str) -> M.Job:
-        data = await self._request("GET", f"/v1/jobs/{job_id}")
+        data = await self._request("GET", f"/v1/jobs/{path_segment(job_id)}")
         return self._validate(M.Job, data)
 
     def list_jobs(
@@ -1075,7 +1109,11 @@ class AsyncClient:
         status: str | None = None,
         page_size: int | None = None,
     ) -> AsyncPageIterator[M.Job]:
-        path = f"/v1/tenants/{tenant_id}/jobs" if tenant_id else "/v1/jobs"
+        path = (
+            f"/v1/tenants/{path_segment(tenant_id)}/jobs"
+            if tenant_id is not None
+            else "/v1/jobs"
+        )
 
         async def fetch(cursor: str | None) -> tuple[list[M.Job], str | None]:
             params: dict[str, Any] = {}
@@ -1134,7 +1172,7 @@ class AsyncClient:
     async def get_llm_settings(self, org_id: str) -> M.LLMSettings:
         """``GET /v1/orgs/{orgID}/llm-settings`` (api_key returned masked)."""
         data = await self._request(
-            "GET", f"/v1/orgs/{org_id}/llm-settings", cacheable=True
+            "GET", f"/v1/orgs/{path_segment(org_id)}/llm-settings", cacheable=True
         )
         return self._validate(M.LLMSettings, data)
 
@@ -1144,21 +1182,22 @@ class AsyncClient:
         """``PATCH /v1/orgs/{orgID}/llm-settings`` — partial-merge update.
 
         Only fields present in ``settings`` are overwritten. Server returns
-        the merged settings with ``api_key`` masked. Return type changed
-        from envelope (pre-0.1.1) to raw ``LLMSettings`` (0.1.1+).
+        the merged settings with ``api_key`` masked.
         """
         if isinstance(settings, dict):
             settings = M.LLMSettings.model_validate(settings)
         body = settings.model_dump(mode="json", exclude_none=True)
         data = await self._request(
-            "PATCH", f"/v1/orgs/{org_id}/llm-settings", body=body
+            "PATCH", f"/v1/orgs/{path_segment(org_id)}/llm-settings", body=body
         )
 
         return self._validate(M.LLMSettings, data)
 
     async def delete_llm_settings(self, org_id: str) -> dict[str, Any]:
         """``DELETE /v1/orgs/{orgID}/llm-settings`` — reset to defaults."""
-        data = await self._request("DELETE", f"/v1/orgs/{org_id}/llm-settings")
+        data = await self._request(
+            "DELETE", f"/v1/orgs/{path_segment(org_id)}/llm-settings"
+        )
 
         return data if isinstance(data, dict) else {}
 
@@ -1171,33 +1210,37 @@ class AsyncClient:
         tenant_id: str,
         *,
         name: str,
-        user_id: str = "",
+        user_id: str,
         role: Literal["admin", "editor", "viewer"] | None = None,
     ) -> M.ApiKey:
         """``POST /v1/tenants/{tenantID}/api-keys``. See
         :meth:`graphann.client.Client.create_api_key`."""
         body = self._dump(M.CreateApiKeyRequest(user_id=user_id, name=name, role=role))
         data = await self._request(
-            "POST", f"/v1/tenants/{tenant_id}/api-keys", body=body
+            "POST", f"/v1/tenants/{path_segment(tenant_id)}/api-keys", body=body
         )
         return self._validate(M.ApiKey, data)
 
     async def list_api_keys(self, tenant_id: str) -> M.ApiKeyList:
         data = await self._request(
-            "GET", f"/v1/tenants/{tenant_id}/api-keys", cacheable=True
+            "GET", f"/v1/tenants/{path_segment(tenant_id)}/api-keys", cacheable=True
         )
         return self._validate(M.ApiKeyList, data)
 
     async def revoke_api_key(self, tenant_id: str, key_id: str) -> dict[str, Any]:
         data = await self._request(
-            "DELETE", f"/v1/tenants/{tenant_id}/api-keys/{key_id}"
+            "DELETE",
+            f"/v1/tenants/{path_segment(tenant_id)}/api-keys/{path_segment(key_id)}",
         )
         return data if isinstance(data, dict) else {}
 
     async def delete_user(self, tenant_id: str, user_id: str) -> None:
         """``DELETE /v1/tenants/{tenantID}/users/{userID}``. See
         :meth:`graphann.client.Client.delete_user`."""
-        await self._request("DELETE", f"/v1/tenants/{tenant_id}/users/{user_id}")
+        await self._request(
+            "DELETE",
+            f"/v1/tenants/{path_segment(tenant_id)}/users/{path_segment(user_id)}",
+        )
 
     # ==================================================================
     # License
@@ -1247,7 +1290,8 @@ class AsyncClient:
         """``POST .../indexes/{indexID}/backups``. See
         :meth:`graphann.client.Client.create_backup`."""
         data = await self._request(
-            "POST", f"/v1/tenants/{tenant_id}/indexes/{index_id}/backups"
+            "POST",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/backups",
         )
         return self._validate(M.CreateBackupResponse, data)
 
@@ -1255,7 +1299,7 @@ class AsyncClient:
         """``GET /v1/tenants/{tenantID}/backups``. See
         :meth:`graphann.client.Client.list_backups`."""
         data = await self._request(
-            "GET", f"/v1/tenants/{tenant_id}/backups", cacheable=True
+            "GET", f"/v1/tenants/{path_segment(tenant_id)}/backups", cacheable=True
         )
         return self._validate(M.ListBackupsResponse, data)
 
@@ -1290,13 +1334,21 @@ class AsyncClient:
         dest_index: str,
         *,
         name: str | None = None,
+        apply_later_deletes: bool = False,
     ) -> M.RestoreBackupResponse:
         """``POST .../backups/{backupID}/restore``. See
         :meth:`graphann.client.Client.restore_backup`."""
-        body = self._dump(M.RestoreBackupRequest(dest_index=dest_index, name=name))
+        body = self._dump(
+            M.RestoreBackupRequest(
+                dest_index=dest_index,
+                name=name,
+                # None keeps the field off the wire: older servers reject it.
+                apply_later_deletes=apply_later_deletes or None,
+            )
+        )
         data = await self._request(
             "POST",
-            f"/v1/tenants/{tenant_id}/backups/{quote(backup_id, safe='')}/restore",
+            f"/v1/tenants/{path_segment(tenant_id)}/backups/{path_segment(backup_id)}/restore",
             body=body,
         )
 
@@ -1309,7 +1361,7 @@ class AsyncClient:
         :meth:`graphann.client.Client.delete_backup`."""
         data = await self._request(
             "DELETE",
-            f"/v1/tenants/{tenant_id}/backups/{quote(backup_id, safe='')}",
+            f"/v1/tenants/{path_segment(tenant_id)}/backups/{path_segment(backup_id)}",
         )
         return self._validate(M.DeleteBackupResponse, data)
 

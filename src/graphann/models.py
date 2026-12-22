@@ -8,8 +8,7 @@ the HTTP layer so optional knobs default to whatever the server picks.
 Most classes here are hand-written for ergonomics (stable names, tolerant
 parsing, docstrings) and are kept in sync with ``_generated.py`` by hand
 when the spec drifts. The models for the backup / batch-search / license /
-embed-space-admin endpoints have no pre-existing hand-written counterpart
-(those endpoints were previously unreachable from this SDK), so they are
+embed-space-admin endpoints have no hand-written counterpart, so they are
 re-exported directly from the spec-generated module instead of being
 duplicated by hand -- see ``_generated.py`` for their field definitions.
 """
@@ -18,36 +17,35 @@ from __future__ import annotations
 
 import math
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Literal, get_origin
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
-from ._generated import AdminBackupList as AdminBackupList
+from . import _generated as _gen
 from ._generated import AdminBackupRow as AdminBackupRow
 from ._generated import APIError as APIError
-from ._generated import APIKeyStatusResponse as APIKeyStatusResponse
 from ._generated import APIKeyStatusTenantRow as APIKeyStatusTenantRow
 from ._generated import BackupChunkInfo as BackupChunkInfo
-from ._generated import BackupManifest as BackupManifest
 from ._generated import BackupMeta as BackupMeta
 from ._generated import BackupScheduleStatus as BackupScheduleStatus
 from ._generated import BackupSummary as BackupSummary
 from ._generated import BatchSearchRequest as BatchSearchRequest
-from ._generated import BatchSearchResponse as BatchSearchResponse
-from ._generated import BatchSearchResult as BatchSearchResult
 from ._generated import Code as ErrorCode
-from ._generated import CompactAllResponse as CompactAllResponse
 from ._generated import CompactAllSkipped as CompactAllSkipped
-from ._generated import CreateBackupResponse as CreateBackupResponse
 from ._generated import DeleteBackupResponse as DeleteBackupResponse
-from ._generated import EmbedSpaceAdminResponse as EmbedSpaceAdminResponse
 from ._generated import EmbedSpaceIndexRow as EmbedSpaceIndexRow
 from ._generated import ExternalChunkerRequest as ExternalChunkerRequest
 from ._generated import ExternalChunkerResponse as ExternalChunkerResponse
 from ._generated import LicenseAuditEvent as LicenseAuditEvent
 from ._generated import LicenseEntitlements as LicenseEntitlements
 from ._generated import LicenseStatus as LicenseStatus
-from ._generated import ListBackupsResponse as ListBackupsResponse
 from ._generated import RestoreBackupRequest as RestoreBackupRequest
 from ._generated import RestoreBackupResponse as RestoreBackupResponse
 from ._generated import TenantQuotaResponse as TenantQuotaResponse
@@ -151,7 +149,24 @@ __all__ = [
 ]
 
 
-class _Loose(BaseModel):
+class _NullLists(BaseModel):
+    """Reads ``null`` as empty for each list or dict field of a response.
+
+    The server encodes an unset list as ``null``. A field declared ``| None``
+    keeps ``None``.
+    """
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def _null_as_empty(cls, value: Any, info: ValidationInfo) -> Any:
+        if value is None and info.field_name is not None:
+            kind = get_origin(cls.model_fields[info.field_name].annotation)
+            if kind in (list, dict):
+                return kind()
+        return value
+
+
+class _Loose(_NullLists):
     """Base model that tolerates unknown fields and trims surplus types."""
 
     model_config = ConfigDict(extra="allow", populate_by_name=True)
@@ -371,10 +386,7 @@ class DocumentInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: str | None = None
-    # Was required; the server accepts ``content`` alone (see below), so
-    # this is now optional to match. Breaking change: callers that always
-    # passed ``text`` are unaffected, but static type checkers no longer
-    # require it.
+    # Optional because the server accepts ``content`` alone.
     text: str | None = None
     # Alias for ``text``. If both are set, ``text`` wins server-side.
     content: str | None = None
@@ -705,12 +717,6 @@ class SearchResponse(_Loose):
     # Set when the request carried ``context_budget``.
     context: ContextInfo | None = None
 
-    # Servers before the GRAPH-392 fix send ``"results": null`` for no hits.
-    @field_validator("results", mode="before")
-    @classmethod
-    def _null_results_as_empty(cls, v: Any) -> Any:
-        return [] if v is None else v
-
 
 # ---------------------------------------------------------------------------
 # Live stats / pending / cleanup
@@ -821,7 +827,7 @@ class HotModelSwitchRequest(BaseModel):
     model: str
     dimension: int = Field(..., ge=1, le=8192)
     endpoint_override: str | None = None
-    api_key: str | None = None
+    api_key: str | None = Field(default=None, repr=False)
 
 
 class HotModelSwitchResponse(_Loose):
@@ -976,12 +982,6 @@ class MultiSearchResponse(_Loose):
     org_id: str | None = None
     user_id: str | None = None
 
-    # Servers before the GRAPH-392 fix send ``"results": null`` for no hits.
-    @field_validator("results", mode="before")
-    @classmethod
-    def _null_results_as_empty(cls, v: Any) -> Any:
-        return [] if v is None else v
-
 
 class OrgIndexEntry(_Loose):
     id: str
@@ -1014,7 +1014,7 @@ class LLMSettings(BaseModel):
 
     provider: Literal["openai", "ollama", "anthropic"] | None = None
     model: str | None = None
-    api_key: str | None = None
+    api_key: str | None = Field(default=None, repr=False)
     base_url: str | None = None
     temperature: float | None = None
     max_tokens: int | None = None
@@ -1036,15 +1036,14 @@ class LLMSettingsResponse(_Loose):
 class CreateApiKeyRequest(BaseModel):
     """Body for ``POST /v1/tenants/{tid}/api-keys``.
 
-    ``user_id`` and ``name`` are always sent. ``user_id`` may be empty
-    (scopes the key to the tenant rather than a specific user); ``name`` is
-    the key's label. ``role`` is required when ``user_id`` names no existing
+    ``user_id`` and ``name`` are always sent, and the server rejects an empty
+    value for either. ``name`` is the key's label. ``role`` is required when ``user_id`` names no existing
     user, and must equal that user's role when it does.
     """
 
     model_config = ConfigDict(extra="forbid")
 
-    user_id: str = ""
+    user_id: str
     name: str = ""
     role: Literal["admin", "editor", "viewer"] | None = None
 
@@ -1064,7 +1063,7 @@ class ApiKey(_Loose):
     last_used_at: datetime | None = None
     # One-time plaintext secret. Returned only by ``create_api_key``;
     # persist it client-side immediately.
-    plaintext: str | None = None
+    plaintext: str | None = Field(default=None, repr=False)
 
 
 class ApiKeyList(_Loose):
@@ -1104,3 +1103,59 @@ class UpsertResourceResponse(_Loose):
     chunks_tombstoned: int
     # "create" on first upsert, "update" on subsequent ones.
     operation: str
+
+
+# ---------------------------------------------------------------------------
+# Generated responses that hold lists
+# ---------------------------------------------------------------------------
+
+
+class APIKeyStatusResponse(_NullLists, _gen.APIKeyStatusResponse):
+    """API key and enforcement status per tenant."""
+
+
+class AdminBackupList(_NullLists, _gen.AdminBackupList):
+    """One page of the backups of every tenant."""
+
+
+class BackupManifest(_NullLists, _gen.BackupManifest):
+    """Contents of one backup."""
+
+    chunks: list[BackupChunkInfo] = Field(default_factory=list)
+
+
+class CreateBackupResponse(_gen.CreateBackupResponse):
+    """Result of a new backup."""
+
+    manifest: BackupManifest | None = None
+
+
+class ListBackupsResponse(_NullLists, _gen.ListBackupsResponse):
+    """Backups of one tenant."""
+
+    backups: list[BackupSummary] = Field(default_factory=list)
+
+
+class BatchSearchResult(_NullLists, _gen.BatchSearchResult):
+    """Result of one query in a batch."""
+
+    results: list[_gen.SearchResult] = Field(default_factory=list)
+
+
+class BatchSearchResponse(_NullLists, _gen.BatchSearchResponse):
+    """One entry for each query, in the same order."""
+
+    responses: list[BatchSearchResult] = Field(default_factory=list)  # type: ignore[assignment]
+
+
+class CompactAllResponse(_NullLists, _gen.CompactAllResponse):
+    """Indexes that a compact-all request queued or skipped."""
+
+    queued: list[str] = Field(default_factory=list)
+    skipped: list[CompactAllSkipped] = Field(default_factory=list)
+
+
+class EmbedSpaceAdminResponse(_NullLists, _gen.EmbedSpaceAdminResponse):
+    """Embedding-space state of every index."""
+
+    indexes: list[EmbedSpaceIndexRow] = Field(default_factory=list)

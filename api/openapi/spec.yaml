@@ -1173,12 +1173,24 @@ paths:
     get:
       operationId: getChunk
       summary: Get a chunk
-      description: Retrieves a specific chunk by its integer chunk ID, including text and metadata.
+      description: |
+        Retrieves a chunk by its integer chunk ID or by the UUID that ingest returns, including text
+        and metadata. The response `chunk_id` is always the integer ID. A UUID names only a chunk that
+        is not yet compacted: after compaction the UUID returns 404.
       tags: [Chunks]
       parameters:
         - $ref: "#/components/parameters/tenantID"
         - $ref: "#/components/parameters/indexID"
-        - $ref: "#/components/parameters/chunkID"
+        - name: chunkID
+          in: path
+          required: true
+          description: Integer chunk ID, or the chunk UUID that ingest returns.
+          schema:
+            oneOf:
+              - type: integer
+              - type: string
+                format: uuid
+          example: 0
       responses:
         "200":
           description: Chunk found.
@@ -2933,6 +2945,9 @@ paths:
               example:
                 status: restored
                 index_id: idx_restored
+                later_deletes: not_applied
+                warning: The restored index holds the data of the backup time. Documents deleted after the backup can be in it.
+                deleted_ids: 0
         "400":
           description: |
             The backup manifest holds no chunks, or the request body is
@@ -6517,6 +6532,13 @@ components:
         name:
           type: string
           description: Display name for the restored index. Defaults to "<source name> (restored)" when omitted.
+        apply_later_deletes:
+          type: boolean
+          default: false
+          description: |
+            Also remove from the restored index the document IDs that the source index no longer holds.
+            The server cannot do this when the source index is gone, was created after the backup, or
+            when it runs with --raft. The restore still succeeds and `later_deletes` is `not_applied`.
 
     RestoreBackupResponse:
       type: object
@@ -6526,6 +6548,15 @@ components:
           enum: [restored]
         index_id:
           type: string
+        later_deletes:
+          type: string
+          enum: [applied, not_applied]
+        warning:
+          type: string
+          description: Always set. States what the restored index can hold that was deleted or changed after the backup.
+        deleted_ids:
+          type: integer
+          description: Number of document IDs removed by apply_later_deletes.
 
     DeleteBackupResponse:
       type: object

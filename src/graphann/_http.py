@@ -9,9 +9,7 @@ What lives here:
   gzip, headers, query params).
 - :class:`RequestPlan` — the sync/async clients construct this once per
   call and reuse it across retries so each retry replays the *same*
-  bytes (otherwise the body gets re-encoded — wasteful — or, worse, the
-  random JSON ordering of dict iteration produces a different hash for
-  the cache key).
+  bytes without encoding the body again.
 - :func:`process_response` — common response handling: 204 → ``None``,
   204-equivalent empty bodies → ``None``, error responses → typed
   exceptions, success → parsed JSON.
@@ -26,6 +24,7 @@ import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
+from urllib.parse import quote
 
 import httpx
 
@@ -161,6 +160,18 @@ def _encode_body(
         encoded = gzip.compress(encoded)
         headers["Content-Encoding"] = "gzip"
     return encoded
+
+
+def path_segment(value: str | int) -> str:
+    """Return ``value`` escaped as one URL path segment.
+
+    ``""``, ``"."`` and ``".."`` raise ``ValueError``: no escape keeps a URL
+    library or proxy from removing them, and the request then has another target.
+    """
+    text = str(value)
+    if text in {"", ".", ".."}:
+        raise ValueError(f"ID {text!r} is not valid in a URL path")
+    return quote(text, safe="")
 
 
 def build_request(

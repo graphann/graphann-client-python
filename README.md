@@ -17,14 +17,14 @@ metrics hooks, and Pydantic v2 models for every payload.
 
 ## Installation
 
-Install v0.19.1 from GitHub in an active virtual environment:
+Install v0.20.0 from GitHub in an active virtual environment:
 
 ```bash
-python -m pip install 'graphann @ git+https://github.com/graphann/graphann-client-python.git@v0.19.1'
+python -m pip install 'graphann @ git+https://github.com/graphann/graphann-client-python.git@v0.20.0'
 ```
 
 Releases are distributed through GitHub, not PyPI. The
-[v0.19.1 release](https://github.com/graphann/graphann-client-python/releases/tag/v0.19.1)
+[v0.20.0 release](https://github.com/graphann/graphann-client-python/releases/tag/v0.20.0)
 also provides a wheel and source distribution.
 
 ## Quickstart
@@ -104,7 +104,7 @@ print(client.get_tenant_quota("t_abc").used_storage_gb)
 status = client.get_api_key_status()              # counts and posture, never keys
 print(status.strict_auth, [(t.tenant_id, t.locked) for t in status.tenants])
 
-# Cross-tenant backups, keyset-paginated (server needs --backup-dir).
+# Cross-tenant backups, keyset-paginated (server needs --backup-dir or --backup-s3-bucket).
 cursor = None
 while True:
     page = client.list_all_backups(tenant_id="t_abc", limit=100, cursor=cursor)
@@ -115,7 +115,7 @@ while True:
         break
 
 print(client.get_backup_status().enabled)         # scheduled-backup loop state
-client.restore_backup("t_abc", backup_id, "i_new", name="Docs (restored)")
+client.restore_backup("t_abc", backup_id, "i_new", name="Docs (restored)", apply_later_deletes=True)
 ```
 
 Ingest over a tenant quota answers HTTP 507, raised as `ServerError` with

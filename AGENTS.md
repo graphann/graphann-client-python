@@ -11,7 +11,7 @@ variant returns awaitables and yields async iterators for pagination.
 ## Install
 
 ```bash
-pip install graphann==0.19.1
+python -m pip install 'graphann @ git+https://github.com/graphann/graphann-client-python.git@v0.20.0'
 ```
 
 Requires Python 3.10+, httpx 0.27+, Pydantic 2.5+.
@@ -61,14 +61,16 @@ index = client.create_index(
     "t_abc",
     name="docs",
     description="Demo index",
-    compression="pq",       # "none" | "scalar" | "binary" | "pq" | "recompute" | "" ; optional
+    compression="pq",       # "scalar" | "binary" | "pq" | "recompute" | "" ; optional
     approximate=True,       # enable HNSW; None defers to server default
 )
 print(index.id)
 ```
 
-`create_tenant` raises `ConflictError` if the id already exists — catch
-it and call `client.get_tenant(tenant_id)` to make the call idempotent.
+`create_tenant` raises `ConflictError` if the id already exists and the call
+carries no node admin token (with the token, the server returns the tenant).
+Catch the error and call `client.get_tenant(tenant_id)` to make the call
+idempotent.
 
 ## Ingest text documents
 
@@ -102,12 +104,13 @@ resp = client.add_documents(
     "t_abc",
     index.id,
     [
-        {"id": "v-1", "text": "anchor text", "vector": [0.01, 0.02, 0.03, ...]},
-        {"id": "v-2", "text": "another",     "vector": [0.04, 0.05, 0.06, ...]},
+        {"id": "v-1", "text": "anchor text", "vector": [0.01, 0.02, 0.03]},
+        {"id": "v-2", "text": "another",     "vector": [0.04, 0.05, 0.06]},
     ],
 )
 ```
 
+The vectors above are shortened. Send the full output of your model.
 Vector length must match the index dimension once it is fixed; a fresh
 index adopts the dimension of its first ingest.
 
@@ -181,7 +184,7 @@ Answer-grounding options (each sent only when set):
 - `min_score` drops results below a score; `min_score_on` (`score` or `rerank_score`) is required with it. The response gains `answerable` (false when nothing reached the threshold) and `min_score_applied` (false when `rerank_score` was asked but the reranker did not run, so results are unfiltered).
 - `recency` boosts fresh documents: `weight * 2^(-age/half_life)` is added to the score, where `age` comes from an RFC3339 string in the sidecar `field`. The response sets `recency_applied`.
 
-Options the server refuses together (each row is a 400 from the server source; wire names are shown, and the Go fields are CamelCase):
+Options the server refuses together (each row is a 400 from the server; wire names are shown):
 
 | Option | Refused with | Rule |
 |---|---|---|
@@ -278,16 +281,17 @@ per-batch, immediately-searchable behavior.
 ## API keys: create / list / revoke
 
 ```python
-# create_api_key(tenant_id, *, name, user_id="", role=None)
-key = client.create_api_key("t_abc", name="ci-key", user_id="u_1")
-print(key.id, key.name, key.plaintext)   # plaintext is the one-time secret
+# create_api_key(tenant_id, *, name, user_id, role=None)
+key = client.create_api_key("t_abc", name="ci-key", user_id="u_1", role="admin")
+secret = key.plaintext   # one-time secret: store it now, do not print it
+print(key.id, key.name)
 ```
 
 The request body is `{"user_id": ..., "name": ...}` plus `role`
 (`"admin"` | `"editor"` | `"viewer"`) when given; `role` is required when
-`user_id` names no existing user. `name` is required (the key's label); `user_id` is optional — an
-empty `user_id` scopes the key to the tenant rather than a specific
-user.
+`user_id` names no existing user. `name` (the key's label) and `user_id` are
+both required by the server and by the signature. `user_id` must start with
+`u_`. The server rejects an empty or malformed value with 400.
 
 ```python
 listing = client.list_api_keys("t_abc")
@@ -347,6 +351,12 @@ operation is already in progress.
   vector and non-vector documents returns HTTP 400.
 - 16 MB request-body cap. Precomputed batches are limited to roughly
   1700 documents — chunk large loads.
+- `get_chunk` accepts the integer chunk ID or a UUID from the ingest
+  `chunk_ids`. A UUID stops working after compaction: the server then answers
+  404 (`NotFoundError`). The response `chunk_id` is always the integer ID.
+  On a sharded index a UUID can also answer 404 when another node holds the
+  chunk. Servers before v4.174.24 answer 400 to a UUID.
+- `delete_chunks` accepts integer IDs only.
 - `delete_chunks` posts the full id list in the body to a placeholder
   path (`.../chunks/0`); the path id is not meaningful. Pass the chunk
   ids as the list argument.

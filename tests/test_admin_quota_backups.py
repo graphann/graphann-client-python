@@ -1,5 +1,5 @@
-"""Tests for the quota / API-key-status / admin-backup operations and the
-request and response fields added to match the current server spec."""
+"""Tests for the quota / API-key-status / admin-backup operations and their
+request and response fields."""
 
 from __future__ import annotations
 
@@ -264,6 +264,25 @@ def test_restore_backup_sends_name_only_when_set(httpx_mock: HTTPXMock) -> None:
     assert second == {"dest_index": "i_new"}
 
 
+def test_restore_backup_applies_later_deletes(httpx_mock: HTTPXMock) -> None:
+    httpx_mock.add_response(
+        method="POST",
+        json={
+            "status": "restored",
+            "index_id": "i_new",
+            "later_deletes": "applied",
+            "warning": "w",
+            "deleted_ids": 3,
+        },
+    )
+    with make_client() as c:
+        resp = c.restore_backup("t_a", "b1", "i_new", apply_later_deletes=True)
+    assert last_body(httpx_mock) == {"dest_index": "i_new", "apply_later_deletes": True}
+    assert resp.later_deletes is not None
+    assert resp.later_deletes.value == "applied"
+    assert (resp.warning, resp.deleted_ids) == ("w", 3)
+
+
 # --------------------------------------------------------------------------
 # New request fields
 # --------------------------------------------------------------------------
@@ -339,7 +358,7 @@ def test_create_api_key_sends_role(httpx_mock: HTTPXMock) -> None:
 
 def test_create_api_key_request_rejects_unknown_role() -> None:
     with pytest.raises(PydanticValidationError):
-        M.CreateApiKeyRequest(name="x", role="owner")  # type: ignore[arg-type]
+        M.CreateApiKeyRequest(user_id="u_1", name="x", role="owner")  # type: ignore[arg-type]
 
 
 # --------------------------------------------------------------------------
@@ -596,7 +615,9 @@ async def test_async_new_request_fields() -> None:
             await c.create_index("t_a", "docs", chunk_size=128, chunk_overlap=8)
             await c.search("t_a", "i_1", query="q", group_by="document", max_per_doc=3)
             await c.create_api_key("t_a", name="n", user_id="u", role="viewer")
-            await c.restore_backup("t_a", "b1", "i2", name="Copy")
+            await c.restore_backup(
+                "t_a", "b1", "i2", name="Copy", apply_later_deletes=True
+            )
     assert json.loads(create.calls.last.request.content) == {
         "name": "docs",
         "chunk_size": 128,
@@ -608,4 +629,5 @@ async def test_async_new_request_fields() -> None:
     assert json.loads(restore.calls.last.request.content) == {
         "dest_index": "i2",
         "name": "Copy",
+        "apply_later_deletes": True,
     }

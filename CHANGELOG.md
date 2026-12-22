@@ -4,7 +4,35 @@ All notable changes to the `graphann` Python SDK are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.20.0] - 2026-12-22
+
+### Security
+
+- `Client` and `AsyncClient` escape every ID that they put in a URL path. Version 0.19.1 and older did not. An ID such as `../../t_2` could address another resource: `delete_index("t_1", "../../t_2")` sent `DELETE /v1/tenants/t_2`. Upgrade if an ID can come from untrusted input.
+- An ID of `""`, `"."` or `".."` raises `ValueError`, and the client sends no request. `list_jobs("")` also raises. It listed the jobs of the node before.
+- `repr` of `ApiKey`, `LLMSettings` and `HotModelSwitchRequest` does not show the key. The attribute and the JSON body keep it.
+
+### Added
+
+- `restore_backup` on `Client` and `AsyncClient` accepts `apply_later_deletes`. The server then removes from the restored index the document IDs that the source index no longer holds. The SDK sends the field only when you set it, because servers before v4.174.21 answer 400 to it.
+- The restore response has the fields `later_deletes`, `warning` and `deleted_ids`.
+
+### Changed
+
+- The vendored spec is from server commit `dc7f198c` (release v4.174.24). It adds the restore fields and the chunk UUID form of get-chunk.
+- The documentation of `get_chunk` states that it accepts the integer chunk ID or the UUID that ingest returns. The server accepts both. This needs server v4.174.24 or later: an older server answers 400 to a UUID. A UUID stops working after compaction, and the server then answers 404. On a sharded index a UUID can also answer 404 when another node holds the chunk. The response chunk ID stays an integer.
+- **Breaking:** `user_id` is now a required argument of `create_api_key` on `Client` and `AsyncClient`, and a required field of `CreateApiKeyRequest`. The old default `""` always failed, because the server rejects an empty `user_id` with HTTP 400. A call without `user_id` now raises `TypeError` and sends no request. `user_id` stays keyword-only, so positional arguments do not change.
+
+### Fixed
+
+- `examples/quickstart.py` prints newlines, not a literal `\n`.
+- It sends `GRAPHANN_ADMIN_KEY` as the node admin token, not as an API key.
+- It sends `endpoint_override` only when `OLLAMA_URL` is set, because the server refuses a private address by default.
+- The precomputed-vector example in `AGENTS.md` is valid input.
+- The quickstart example now creates its API key. It passes a `user_id` with the `u_` prefix and `role="admin"`, which the server requires for a new user.
+- The API key snippet in `AGENTS.md` does not print the key.
+- A `null` list in a response reads as an empty list. The server sends `null` for a list that it does not set. `process_pending` and most other list calls raised `ValidationError`.
+- `ListBackupsResponse.backups`, `BatchSearchResponse.responses`, `BatchSearchResult.results`, `CompactAllResponse.queued` and `skipped`, `EmbedSpaceAdminResponse.indexes` and `BackupManifest.chunks` are always lists. They were `None` when the server sent `null` or no list.
 
 ## [0.19.1] - 2026-12-21
 
@@ -76,7 +104,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Fixed
 
-- Servers before the GRAPH-392 fix send `"results": null` for a search, a related search and an org multi-search that find nothing. The server fix (commit 84de3121) is in server v4.151.90. Batch search is not affected: since server v4.91.35 a failed batch entry has `"results": []`, so the 0.13.0 note about batch `null` was wrong. `SearchResponse` and `MultiSearchResponse` now read `null` as an empty list. Before, `search`, `search_full` and `multi_search` raised `ValidationError`.
+- Servers before v4.151.90 send `"results": null` for a search, a related search and an org multi-search that find nothing. Batch search is not affected: since server v4.91.35 a failed batch entry has `"results": []`, so the 0.13.0 note about batch `null` was wrong. `SearchResponse` and `MultiSearchResponse` now read `null` as an empty list. Before, `search`, `search_full` and `multi_search` raised `ValidationError`.
 
 ### Changed
 
@@ -222,8 +250,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Fixed
 
-- API-key wire contract corrected to match the server
-  (`internal/server/apikey_handlers.go`). The previous request/response
+- API-key wire contract corrected to match the server. The previous request/response
   field names were wrong:
   - `create_api_key` now sends `{ "user_id", "name" }`. The signature is
     `create_api_key(tenant_id, *, name, user_id="")` — `name` is the

@@ -15,7 +15,6 @@ import time
 from collections.abc import Iterable, Mapping
 from types import TracebackType
 from typing import TYPE_CHECKING, Any, Literal, TypeVar
-from urllib.parse import quote
 
 if TYPE_CHECKING:
     from typing_extensions import Self
@@ -38,6 +37,7 @@ from ._http import (
     is_quota_exceeded,
     is_retriable_transport_error,
     parse_retry_after,
+    path_segment,
     process_response,
     safe_metrics,
     wrap_transport_error,
@@ -335,12 +335,14 @@ class Client:
 
     def get_tenant(self, tenant_id: str) -> M.Tenant:
         """``GET /v1/tenants/{tenantID}``."""
-        data = self._request("GET", f"/v1/tenants/{tenant_id}", cacheable=True)
+        data = self._request(
+            "GET", f"/v1/tenants/{path_segment(tenant_id)}", cacheable=True
+        )
         return self._validate(M.Tenant, data)
 
     def delete_tenant(self, tenant_id: str) -> dict[str, Any]:
         """``DELETE /v1/tenants/{tenantID}``."""
-        data = self._request("DELETE", f"/v1/tenants/{tenant_id}")
+        data = self._request("DELETE", f"/v1/tenants/{path_segment(tenant_id)}")
 
         return data if isinstance(data, dict) else {}
 
@@ -353,7 +355,7 @@ class Client:
 
         ``max_storage_gb == 0`` means the tenant has no quota.
         """
-        data = self._request("GET", f"/v1/tenants/{tenant_id}/quota")
+        data = self._request("GET", f"/v1/tenants/{path_segment(tenant_id)}/quota")
         return self._validate(M.TenantQuotaResponse, data)
 
     def update_tenant_quota(
@@ -367,11 +369,15 @@ class Client:
         ``insufficient_storage``).
         """
         body = self._dump(M.UpdateTenantQuotaRequest(max_storage_gb=max_storage_gb))
-        data = self._request("PUT", f"/v1/tenants/{tenant_id}/quota", body=body)
+        data = self._request(
+            "PUT", f"/v1/tenants/{path_segment(tenant_id)}/quota", body=body
+        )
         return self._validate(M.TenantQuotaResponse, data)
 
     def list_indexes(self, tenant_id: str) -> list[M.Index]:
-        data = self._request("GET", f"/v1/tenants/{tenant_id}/indexes", cacheable=True)
+        data = self._request(
+            "GET", f"/v1/tenants/{path_segment(tenant_id)}/indexes", cacheable=True
+        )
         return self._validate(M.IndexList, data).indexes
 
     def create_index(
@@ -421,13 +427,17 @@ class Client:
                 chunker_max_chunks=chunker_max_chunks,
             )
         )
-        data = self._request("POST", f"/v1/tenants/{tenant_id}/indexes", body=body)
+        data = self._request(
+            "POST", f"/v1/tenants/{path_segment(tenant_id)}/indexes", body=body
+        )
 
         return self._validate(M.Index, data)
 
     def get_index(self, tenant_id: str, index_id: str) -> M.Index:
         data = self._request(
-            "GET", f"/v1/tenants/{tenant_id}/indexes/{index_id}", cacheable=True
+            "GET",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}",
+            cacheable=True,
         )
         return self._validate(M.Index, data)
 
@@ -493,23 +503,30 @@ class Client:
             )
         )
         data = self._request(
-            "PATCH", f"/v1/tenants/{tenant_id}/indexes/{index_id}", body=body
+            "PATCH",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}",
+            body=body,
         )
 
         return self._validate(M.Index, data)
 
     def delete_index(self, tenant_id: str, index_id: str) -> None:
-        self._request("DELETE", f"/v1/tenants/{tenant_id}/indexes/{index_id}")
+        self._request(
+            "DELETE",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}",
+        )
 
     def get_index_status(self, tenant_id: str, index_id: str) -> M.IndexStatus:
         data = self._request(
-            "GET", f"/v1/tenants/{tenant_id}/indexes/{index_id}/status"
+            "GET",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/status",
         )
         return self._validate(M.IndexStatus, data)
 
     def get_live_stats(self, tenant_id: str, index_id: str) -> M.LiveIndexStats:
         data = self._request(
-            "GET", f"/v1/tenants/{tenant_id}/indexes/{index_id}/live-stats"
+            "GET",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/live-stats",
         )
         return self._validate(M.LiveIndexStats, data)
 
@@ -525,7 +542,8 @@ class Client:
         retryable after a backoff.
         """
         data = self._request(
-            "POST", f"/v1/tenants/{tenant_id}/indexes/{index_id}/compact"
+            "POST",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/compact",
         )
         return data if isinstance(data, dict) else {}
 
@@ -539,7 +557,9 @@ class Client:
         409) if the server has no compaction scheduler wired. Track
         progress via :meth:`list_jobs`.
         """
-        data = self._request("POST", f"/v1/tenants/{tenant_id}/indexes/compact-all")
+        data = self._request(
+            "POST", f"/v1/tenants/{path_segment(tenant_id)}/indexes/compact-all"
+        )
 
         return self._validate(M.CompactAllResponse, data)
 
@@ -552,7 +572,8 @@ class Client:
         index (no-op-ish rewrite).
         """
         data = self._request(
-            "POST", f"/v1/tenants/{tenant_id}/indexes/{index_id}/flush"
+            "POST",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/flush",
         )
 
         return self._validate(M.FlushResponse, data)
@@ -566,14 +587,16 @@ class Client:
         compaction is in progress.
         """
         data = self._request(
-            "POST", f"/v1/tenants/{tenant_id}/indexes/{index_id}/rebuild-graph"
+            "POST",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/rebuild-graph",
         )
 
         return self._validate(M.RebuildGraphResponse, data)
 
     def clear_index(self, tenant_id: str, index_id: str) -> dict[str, Any]:
         data = self._request(
-            "POST", f"/v1/tenants/{tenant_id}/indexes/{index_id}/clear"
+            "POST",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/clear",
         )
 
         return data if isinstance(data, dict) else {}
@@ -640,7 +663,7 @@ class Client:
             payload["bulk"] = bulk
         data = self._request(
             "POST",
-            f"/v1/tenants/{tenant_id}/indexes/{index_id}/documents",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/documents",
             body=payload,
         )
 
@@ -656,7 +679,7 @@ class Client:
         payload = {"documents": self._document_payload(documents)}
         data = self._request(
             "POST",
-            f"/v1/tenants/{tenant_id}/indexes/{index_id}/import",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/import",
             body=payload,
         )
 
@@ -664,7 +687,8 @@ class Client:
 
     def get_pending_status(self, tenant_id: str, index_id: str) -> M.PendingStatus:
         data = self._request(
-            "GET", f"/v1/tenants/{tenant_id}/indexes/{index_id}/pending"
+            "GET",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/pending",
         )
         return self._validate(M.PendingStatus, data)
 
@@ -672,14 +696,16 @@ class Client:
         self, tenant_id: str, index_id: str
     ) -> M.ProcessPendingResponse:
         data = self._request(
-            "POST", f"/v1/tenants/{tenant_id}/indexes/{index_id}/process"
+            "POST",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/process",
         )
 
         return self._validate(M.ProcessPendingResponse, data)
 
     def clear_pending(self, tenant_id: str, index_id: str) -> dict[str, Any]:
         data = self._request(
-            "DELETE", f"/v1/tenants/{tenant_id}/indexes/{index_id}/pending"
+            "DELETE",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/pending",
         )
         return data if isinstance(data, dict) else {}
 
@@ -688,7 +714,7 @@ class Client:
     ) -> M.Document:
         data = self._request(
             "GET",
-            f"/v1/tenants/{tenant_id}/indexes/{index_id}/documents/{document_id}",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/documents/{path_segment(document_id)}",
         )
         return self._validate(M.Document, data)
 
@@ -697,7 +723,7 @@ class Client:
     ) -> dict[str, Any]:
         data = self._request(
             "DELETE",
-            f"/v1/tenants/{tenant_id}/indexes/{index_id}/documents/{document_id}",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/documents/{path_segment(document_id)}",
         )
 
         return data if isinstance(data, dict) else {}
@@ -724,7 +750,7 @@ class Client:
                 params["cursor"] = cursor
             data = self._request(
                 "GET",
-                f"/v1/tenants/{tenant_id}/indexes/{index_id}/documents",
+                f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/documents",
                 params=params,
             )
             page = self._validate(M.DocumentListPage, data)
@@ -738,7 +764,7 @@ class Client:
         body = self._dump(M.BulkDeleteRequest(document_ids=document_ids))
         data = self._request(
             "DELETE",
-            f"/v1/tenants/{tenant_id}/indexes/{index_id}/documents",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/documents",
             body=body,
         )
 
@@ -750,7 +776,7 @@ class Client:
         body = self._dump(M.BulkDeleteByExternalIdsRequest(external_ids=external_ids))
         data = self._request(
             "DELETE",
-            f"/v1/tenants/{tenant_id}/indexes/{index_id}/documents/by-external-id",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/documents/by-external-id",
             body=body,
         )
 
@@ -800,7 +826,7 @@ class Client:
         """
         data = self._request(
             "POST",
-            f"/v1/tenants/{tenant_id}/indexes/{index_id}/gc",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/gc",
         )
         return self._validate(M.GCResponse, data)
 
@@ -815,10 +841,18 @@ class Client:
     # ==================================================================
 
     def get_chunk(self, tenant_id: str, index_id: str, chunk_id: int | str) -> M.Chunk:
-        """``GET /v1/tenants/{tenantID}/indexes/{indexID}/chunks/{chunkID}``."""
+        """``GET /v1/tenants/{tenantID}/indexes/{indexID}/chunks/{chunkID}``.
+
+        ``chunk_id`` is the integer chunk ID, or a UUID from the ``chunk_ids``
+        that ingest returns. A UUID stops working when the server compacts the
+        chunk: the call then raises ``NotFoundError``. On a sharded index it can
+        also raise ``NotFoundError`` when another node holds the chunk. Servers
+        before v4.174.24 answer 400 to a UUID. The ``chunk_id`` of the response
+        is always the integer ID.
+        """
         data = self._request(
             "GET",
-            f"/v1/tenants/{tenant_id}/indexes/{index_id}/chunks/{chunk_id}",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/chunks/{path_segment(chunk_id)}",
         )
         return self._validate(M.Chunk, data)
 
@@ -836,7 +870,7 @@ class Client:
         body = {"chunk_ids": list(chunk_ids)}
         data = self._request(
             "DELETE",
-            f"/v1/tenants/{tenant_id}/indexes/{index_id}/chunks/0",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/chunks/0",
             body=body,
         )
 
@@ -974,10 +1008,8 @@ class Client:
 
         On sharded cluster deployments (index ``shard_count > 1``) the
         envelope additionally carries ``partial`` / ``shards_total`` /
-        ``shards_ok`` and — when non-empty — ``degraded_shards``. All
-        other deployments return byte-identical pre-sharding responses,
-        so those fields stay ``None``. Caveat: rerank options are NOT
-        applied on the sharded path.
+        ``shards_ok`` and — when non-empty — ``degraded_shards``. Those
+        fields stay ``None`` on other deployments.
         """
         if query is None and vector is None and vector_b64 is None and not related_to:
             raise ValueError(
@@ -1008,7 +1040,7 @@ class Client:
         )
         data = self._request(
             "POST",
-            f"/v1/tenants/{tenant_id}/indexes/{index_id}/search",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/search",
             body=self._dump(body),
             read_only=True,
             cacheable=cache,
@@ -1047,7 +1079,7 @@ class Client:
                 raise TypeError(f"unsupported query type: {type(q).__name__}")
         data = self._request(
             "POST",
-            f"/v1/tenants/{tenant_id}/indexes/{index_id}/search/batch",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/search/batch",
             body={"queries": payload},
             read_only=True,
         )
@@ -1091,7 +1123,7 @@ class Client:
         )
         data = self._request(
             "PUT",
-            f"/v1/tenants/{tenant_id}/indexes/{index_id}/resources/{quote(resource_id, safe='')}",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/resources/{path_segment(resource_id)}",
             body=body,
         )
 
@@ -1126,7 +1158,9 @@ class Client:
             "shared": shared,
             "documents": payload_docs,
         }
-        data = self._request("POST", f"/v1/orgs/{org_id}/documents", body=body)
+        data = self._request(
+            "POST", f"/v1/orgs/{path_segment(org_id)}/documents", body=body
+        )
 
         return self._validate(M.OrgSyncResponse, data)
 
@@ -1158,7 +1192,7 @@ class Client:
         )
         data = self._request(
             "POST",
-            f"/v1/orgs/{org_id}/users/{user_id}/search",
+            f"/v1/orgs/{path_segment(org_id)}/users/{path_segment(user_id)}/search",
             body=self._dump(body),
             read_only=True,
             cacheable=cache,
@@ -1168,12 +1202,16 @@ class Client:
 
     def list_user_indexes(self, org_id: str, user_id: str) -> M.OrgIndexList:
         data = self._request(
-            "GET", f"/v1/orgs/{org_id}/users/{user_id}/indexes", cacheable=True
+            "GET",
+            f"/v1/orgs/{path_segment(org_id)}/users/{path_segment(user_id)}/indexes",
+            cacheable=True,
         )
         return self._validate(M.OrgIndexList, data)
 
     def list_shared_indexes(self, org_id: str) -> M.OrgIndexList:
-        data = self._request("GET", f"/v1/orgs/{org_id}/shared/indexes", cacheable=True)
+        data = self._request(
+            "GET", f"/v1/orgs/{path_segment(org_id)}/shared/indexes", cacheable=True
+        )
         return self._validate(M.OrgIndexList, data)
 
     # ==================================================================
@@ -1203,14 +1241,14 @@ class Client:
         )
         data = self._request(
             "PATCH",
-            f"/v1/tenants/{tenant_id}/indexes/{index_id}/embedding-model",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/embedding-model",
             body=body,
         )
 
         return self._validate(M.HotModelSwitchResponse, data)
 
     def get_job(self, job_id: str) -> M.Job:
-        data = self._request("GET", f"/v1/jobs/{job_id}")
+        data = self._request("GET", f"/v1/jobs/{path_segment(job_id)}")
         return self._validate(M.Job, data)
 
     def list_jobs(
@@ -1220,7 +1258,11 @@ class Client:
         status: str | None = None,
         page_size: int | None = None,
     ) -> PageIterator[M.Job]:
-        path = f"/v1/tenants/{tenant_id}/jobs" if tenant_id else "/v1/jobs"
+        path = (
+            f"/v1/tenants/{path_segment(tenant_id)}/jobs"
+            if tenant_id is not None
+            else "/v1/jobs"
+        )
 
         def fetch(cursor: str | None) -> tuple[list[M.Job], str | None]:
             params: dict[str, Any] = {}
@@ -1278,7 +1320,9 @@ class Client:
 
     def get_llm_settings(self, org_id: str) -> M.LLMSettings:
         """``GET /v1/orgs/{orgID}/llm-settings`` (api_key returned masked)."""
-        data = self._request("GET", f"/v1/orgs/{org_id}/llm-settings", cacheable=True)
+        data = self._request(
+            "GET", f"/v1/orgs/{path_segment(org_id)}/llm-settings", cacheable=True
+        )
         return self._validate(M.LLMSettings, data)
 
     def update_llm_settings(
@@ -1288,19 +1332,20 @@ class Client:
 
         Only fields present in ``settings`` are overwritten; omitted fields
         keep their server-side values. Returns the merged settings with
-        ``api_key`` masked. Note: server return shape changed from envelope
-        (pre-0.1.1) to raw ``LLMSettings`` (0.1.1+).
+        ``api_key`` masked.
         """
         if isinstance(settings, dict):
             settings = M.LLMSettings.model_validate(settings)
         body = settings.model_dump(mode="json", exclude_none=True)
-        data = self._request("PATCH", f"/v1/orgs/{org_id}/llm-settings", body=body)
+        data = self._request(
+            "PATCH", f"/v1/orgs/{path_segment(org_id)}/llm-settings", body=body
+        )
 
         return self._validate(M.LLMSettings, data)
 
     def delete_llm_settings(self, org_id: str) -> dict[str, Any]:
         """``DELETE /v1/orgs/{orgID}/llm-settings`` — reset to defaults."""
-        data = self._request("DELETE", f"/v1/orgs/{org_id}/llm-settings")
+        data = self._request("DELETE", f"/v1/orgs/{path_segment(org_id)}/llm-settings")
 
         return data if isinstance(data, dict) else {}
 
@@ -1313,7 +1358,7 @@ class Client:
         tenant_id: str,
         *,
         name: str,
-        user_id: str = "",
+        user_id: str,
         role: Literal["admin", "editor", "viewer"] | None = None,
     ) -> M.ApiKey:
         """``POST /v1/tenants/{tenantID}/api-keys``.
@@ -1323,15 +1368,22 @@ class Client:
         only an admin key of that tenant can create or revoke keys.
         """
         body = self._dump(M.CreateApiKeyRequest(user_id=user_id, name=name, role=role))
-        data = self._request("POST", f"/v1/tenants/{tenant_id}/api-keys", body=body)
+        data = self._request(
+            "POST", f"/v1/tenants/{path_segment(tenant_id)}/api-keys", body=body
+        )
         return self._validate(M.ApiKey, data)
 
     def list_api_keys(self, tenant_id: str) -> M.ApiKeyList:
-        data = self._request("GET", f"/v1/tenants/{tenant_id}/api-keys", cacheable=True)
+        data = self._request(
+            "GET", f"/v1/tenants/{path_segment(tenant_id)}/api-keys", cacheable=True
+        )
         return self._validate(M.ApiKeyList, data)
 
     def revoke_api_key(self, tenant_id: str, key_id: str) -> dict[str, Any]:
-        data = self._request("DELETE", f"/v1/tenants/{tenant_id}/api-keys/{key_id}")
+        data = self._request(
+            "DELETE",
+            f"/v1/tenants/{path_segment(tenant_id)}/api-keys/{path_segment(key_id)}",
+        )
         return data if isinstance(data, dict) else {}
 
     def delete_user(self, tenant_id: str, user_id: str) -> None:
@@ -1343,7 +1395,10 @@ class Client:
         :class:`graphann.errors.ServerError` carries ``retry_after``, and a
         retry finishes the delete.
         """
-        self._request("DELETE", f"/v1/tenants/{tenant_id}/users/{user_id}")
+        self._request(
+            "DELETE",
+            f"/v1/tenants/{path_segment(tenant_id)}/users/{path_segment(user_id)}",
+        )
 
     # ==================================================================
     # License
@@ -1402,13 +1457,14 @@ class Client:
     def create_backup(self, tenant_id: str, index_id: str) -> M.CreateBackupResponse:
         """``POST .../indexes/{indexID}/backups`` — admin only.
 
-        Snapshots the index into the server's configured filesystem
-        backup storage. Raises :class:`graphann.errors.GraphANNError`
-        with ``status_code=501`` when the server was started without
-        ``--backup-dir``.
+        Snapshots the index into the server's configured backup storage
+        (``--backup-dir`` or ``--backup-s3-bucket``). Raises
+        :class:`graphann.errors.GraphANNError` with ``status_code=501``
+        when backups are registered but disabled.
         """
         data = self._request(
-            "POST", f"/v1/tenants/{tenant_id}/indexes/{index_id}/backups"
+            "POST",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/backups",
         )
         return self._validate(M.CreateBackupResponse, data)
 
@@ -1419,7 +1475,9 @@ class Client:
         ``IndexID``, ``CreatedAt``, ``TotalSize``, ``NumChunks``) — the
         server has no JSON tags on this struct, unlike the rest of the API.
         """
-        data = self._request("GET", f"/v1/tenants/{tenant_id}/backups", cacheable=True)
+        data = self._request(
+            "GET", f"/v1/tenants/{path_segment(tenant_id)}/backups", cacheable=True
+        )
         return self._validate(M.ListBackupsResponse, data)
 
     def list_all_backups(
@@ -1433,7 +1491,7 @@ class Client:
         """``GET /v1/admin/backups`` — one page of backups across tenants.
 
         Admin only; the route exists only when the server runs with
-        ``--backup-dir``. Ordered newest first. Pass the previous page's
+        ``--backup-dir`` or ``--backup-s3-bucket``. Ordered newest first. Pass the previous page's
         ``next_cursor`` as ``cursor`` to continue; an empty ``next_cursor``
         marks the last page. ``limit`` is 1..1000 (server default 200).
         A tenant-authenticated caller sees only its own tenant.
@@ -1450,7 +1508,7 @@ class Client:
         """``GET /v1/admin/backups/status`` — scheduled-backup loop state.
 
         Admin only; the route exists only when the server runs with
-        ``--backup-dir``. ``enabled`` is ``False`` when no
+        ``--backup-dir`` or ``--backup-s3-bucket``. ``enabled`` is ``False`` when no
         ``--backup-cron`` schedule is configured.
         """
         data = self._request("GET", "/v1/admin/backups/status")
@@ -1463,6 +1521,7 @@ class Client:
         dest_index: str,
         *,
         name: str | None = None,
+        apply_later_deletes: bool = False,
     ) -> M.RestoreBackupResponse:
         """``POST /v1/tenants/{tenantID}/backups/{backupID}/restore`` — admin only.
 
@@ -1470,11 +1529,22 @@ class Client:
         destination directory must be empty. ``backup_id`` is
         percent-encoded (it contains slashes). ``name`` is the restored
         index's display name (server default: ``"<source name> (restored)"``).
+        ``apply_later_deletes`` also removes from the restored index the
+        document IDs that the source index no longer holds. Check
+        ``later_deletes`` and ``warning`` in the response: the server can
+        restore without applying them.
         """
-        body = self._dump(M.RestoreBackupRequest(dest_index=dest_index, name=name))
+        body = self._dump(
+            M.RestoreBackupRequest(
+                dest_index=dest_index,
+                name=name,
+                # None keeps the field off the wire: older servers reject it.
+                apply_later_deletes=apply_later_deletes or None,
+            )
+        )
         data = self._request(
             "POST",
-            f"/v1/tenants/{tenant_id}/backups/{quote(backup_id, safe='')}/restore",
+            f"/v1/tenants/{path_segment(tenant_id)}/backups/{path_segment(backup_id)}/restore",
             body=body,
         )
 
@@ -1487,7 +1557,7 @@ class Client:
         """
         data = self._request(
             "DELETE",
-            f"/v1/tenants/{tenant_id}/backups/{quote(backup_id, safe='')}",
+            f"/v1/tenants/{path_segment(tenant_id)}/backups/{path_segment(backup_id)}",
         )
         return self._validate(M.DeleteBackupResponse, data)
 
