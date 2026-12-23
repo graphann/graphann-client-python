@@ -120,6 +120,7 @@ __all__ = [
     "LicenseEntitlements",
     "LicenseStatus",
     "ListBackupsResponse",
+    "ListShardStatus",
     "LiveIndexStats",
     "MultiSearchRequest",
     "MultiSearchResponse",
@@ -427,7 +428,12 @@ class AddDocumentsResponse(_Loose):
 class ImportDocumentsResponse(_Loose):
     imported: int
     index_id: str
+    # Numbers of the import queue, not document IDs of the index.
     document_ids: list[int] = Field(default_factory=list)
+    # One per document, in the order of the request: the ``id`` of the
+    # document or an ID that the server made. Empty from servers before
+    # v4.177.19, which do not send it.
+    external_ids: list[str] = Field(default_factory=list)
     pending_total: int | None = None
     status: str | None = None
     message: str | None = None
@@ -449,9 +455,29 @@ class DocumentListEntry(_Loose):
     metadata: dict[str, Any] | None = None
 
 
+class ListShardStatus(_Loose):
+    """How many shards answered a page of a document listing.
+
+    ``partial`` is true when a shard did not answer, so the page can lack its
+    documents. A later page returns them. The ``details`` of a 503 listing error
+    have the same fields.
+    """
+
+    partial: bool
+    shards_total: int
+    shards_ok: int
+    degraded_shards: list[str] = Field(default_factory=list)
+
+
 class DocumentListPage(_Loose):
+    """The shard fields are set only for an index with more than one shard."""
+
     documents: list[DocumentListEntry] = Field(default_factory=list)
     next_cursor: str | None = None
+    partial: bool | None = None
+    shards_total: int | None = None
+    shards_ok: int | None = None
+    degraded_shards: list[str] | None = None
 
 
 class BulkDeleteRequest(BaseModel):
@@ -494,10 +520,12 @@ class Chunk(_Loose):
     chunk_index: int | None = None
     start: int | None = None
     end: int | None = None
+    # Set only for an index with more than one shard.
+    external_id: str | None = None
 
 
 class DeleteChunksResponse(_Loose):
-    """Response for ``DELETE /chunks/{chunkID}`` (body carries the id list)."""
+    """Response for ``DELETE /chunks/{chunkUUID}``."""
 
     deleted: int = 0
     index_id: str | None = None

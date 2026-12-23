@@ -461,6 +461,7 @@ def test_error_code_enum_matches_spec_values() -> None:
         "unauthorized",
         "forbidden",
         "not_found",
+        "chunk_uuid_unknown",
         "conflict",
         "quota_exceeded",
         "rate_limited",

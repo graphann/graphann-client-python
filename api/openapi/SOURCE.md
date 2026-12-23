@@ -7,10 +7,10 @@ server repository. It is the single input every client SDK generates from.
 |---|---|
 | Source repo | `graphann` |
 | Source path | `api/openapi/spec.yaml` |
-| Vendored from commit | `dc7f198c` |
-| Vendored on | 2026-12-22 |
-| sha256 | `0486fe53a15970bb58504b205bafd30b…` (first 32 chars) |
-| Lines | 6566 |
+| Vendored from commit | `032c3198` |
+| Vendored on | 2026-12-23 |
+| sha256 | `e5867cbdf74268a7fce9583361f380bd…` (first 32 chars) |
+| Lines | 6832 |
 
 ## Why it is vendored rather than referenced
 

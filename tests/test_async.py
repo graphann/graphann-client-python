@@ -9,7 +9,12 @@ import pytest
 import respx
 
 from graphann import AsyncClient
-from graphann.errors import AuthenticationError, NotFoundError, RateLimitError
+from graphann.errors import (
+    AuthenticationError,
+    ConflictError,
+    NotFoundError,
+    RateLimitError,
+)
 
 URL = "http://test.invalid"
 
@@ -198,19 +203,32 @@ async def test_async_get_chunk_accepts_ingest_uuid() -> None:
 
 
 @pytest.mark.asyncio
-async def test_async_delete_chunks_sends_id_list() -> None:
-    import json
-
+async def test_async_delete_chunk_sends_uuid_without_body() -> None:
+    chunk_uuid = "0190f5fe-7c1a-7c3e-9a55-3f1d2b4c5d6e"
     with respx.mock() as mock:
-        route = mock.delete(f"{URL}/v1/tenants/t_unit/indexes/i_1/chunks/0").mock(
-            return_value=httpx.Response(200, json={"deleted": 2, "index_id": "i_1"})
-        )
+        route = mock.delete(
+            f"{URL}/v1/tenants/t_unit/indexes/i_1/chunks/{chunk_uuid}"
+        ).mock(return_value=httpx.Response(200, json={"deleted": 1, "index_id": "i_1"}))
         async with make_client() as c:
-            resp = await c.delete_chunks("t_unit", "i_1", [4, 5])
-    assert resp.deleted == 2
-    assert resp.index_id == "i_1"
-    body = json.loads(route.calls.last.request.content)
-    assert body == {"chunk_ids": [4, 5]}
+            resp = await c.delete_chunk("t_unit", "i_1", chunk_uuid)
+    assert resp.deleted == 1
+    sent = route.calls.last.request
+    assert sent.content == b""
+    # The server reads ContentLength: chunked encoding gives -1, not 0.
+    assert "transfer-encoding" not in sent.headers
+    assert sent.headers.get("content-length", "0") == "0"
+
+
+@pytest.mark.asyncio
+async def test_async_delete_chunks_is_refused_without_a_request() -> None:
+    with respx.mock(assert_all_called=False) as mock:
+        route = mock.delete(url__regex=r".*")
+        async with make_client() as c:
+            with pytest.warns(DeprecationWarning, match="delete_chunk"), pytest.raises(
+                ConflictError
+            ):
+                await c.delete_chunks("t_unit", "i_1", [4, 5])
+    assert not route.called
 
 
 @pytest.mark.asyncio

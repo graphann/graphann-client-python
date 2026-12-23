@@ -26,6 +26,7 @@ class Code(Enum):
     unauthorized = "unauthorized"
     forbidden = "forbidden"
     not_found = "not_found"
+    chunk_uuid_unknown = "chunk_uuid_unknown"
     conflict = "conflict"
     quota_exceeded = "quota_exceeded"
     rate_limited = "rate_limited"
@@ -69,7 +70,7 @@ class ReadyResponse(BaseModel):
 class CreateTenantRequest(BaseModel):
     id: str | None = Field(
         None,
-        description="Optional custom tenant ID for deterministic creation (idempotent).",
+        description="Optional custom tenant ID. An ID that exists gets 409, or the existing tenant when the request carries the node admin token.",
     )
     name: str = Field(..., description="Human-readable tenant name.")
 
@@ -361,7 +362,10 @@ class IndexStatusResponse(BaseModel):
 
 
 class Document(BaseModel):
-    id: str | None = Field(None, description="Optional custom document ID.")
+    id: str | None = Field(
+        None,
+        description="Your external ID for the document. Set it when you want to replace, read or delete the\ndocument later: it is the only name that all replicas share and that compaction keeps. A\ndocument that you add with a vector and no `id` has no name after compaction, and it can\nthen not be deleted alone.\n",
+    )
     text: str | None = Field(None, description="Document text content.")
     content: str | None = Field(
         None,
@@ -460,7 +464,10 @@ class AddDocumentsResponse(BaseModel):
 
 
 class GetDocumentChunk(BaseModel):
-    chunk_id: int | None = None
+    chunk_id: int | None = Field(
+        None,
+        description="For display. The server can give the number to another chunk after a compaction, a delete or a\nrestart, so do not store it and do not use it to delete.\n",
+    )
     uuid: str | None = None
     text: str | None = None
     chunk_index: int | None = None
@@ -521,7 +528,10 @@ class BulkDeleteByExternalIDsResponse(BaseModel):
 
 
 class ChunkResponse(BaseModel):
-    chunk_id: int | None = None
+    chunk_id: int | None = Field(
+        None,
+        description="For display. The server can give the number to another chunk after a compaction, a delete or a\nrestart, so do not store it and do not use it to delete.\n",
+    )
     text: str | None = None
     document_id: int | None = None
     chunk_index: int | None = None
@@ -530,6 +540,9 @@ class ChunkResponse(BaseModel):
     )
     end: int | None = Field(
         None, description="End byte offset in the original document."
+    )
+    external_id: str | None = Field(
+        None, description="Set only for an index with more than one shard."
     )
 
 
@@ -860,7 +873,14 @@ class Status6(Enum):
 
 class ImportDocumentsResponse(BaseModel):
     imported: int | None = None
-    document_ids: list[int] | None = None
+    document_ids: list[int] | None = Field(
+        None,
+        description="Numbers of the import queue, in the order of the request. They are not document IDs of the\nindex, so do not send them to another route. Use `external_ids`.\n",
+    )
+    external_ids: list[str] | None = Field(
+        None,
+        description="The external ID of each document, in the order of the request. It is the `id` of the\ndocument, or an ID that the server makes. It names the document in\n`DELETE .../documents/by-external-id` and in `GET .../documents`.\n",
+    )
     index_id: str | None = None
     pending_total: int | None = None
     status: Status6 | None = None
@@ -1173,7 +1193,7 @@ class AdminBackupList(BaseModel):
 class BackupScheduleStatus(BaseModel):
     enabled: bool = Field(
         ...,
-        description="True once a scheduler is running (--backup-dir and --backup-cron both set).",
+        description="True once a scheduler is running (--backup-cron and either --backup-dir or --backup-s3-bucket set).",
     )
     schedule: str | None = Field(
         None,
@@ -1373,8 +1393,24 @@ class ListDocumentsResponse(BaseModel):
     documents: list[ListDocumentEntry] | None = None
     next_cursor: str | None = Field(
         None,
-        description="Cursor to pass back as `?cursor=` for the next page. Absent on the last page.",
+        description="Cursor to pass back as `?cursor=` for the next page. Absent on the last page. A\npartial page always carries it.\n",
     )
+    partial: bool | None = Field(
+        None,
+        description="Whether one or more shards did not answer, so the page can lack their documents.\nSet only for an index with more than one shard, like the three fields below.\n",
+    )
+    shards_total: int | None = Field(None, description="Shards of the index.")
+    shards_ok: int | None = Field(None, description="Shards that answered this page.")
+    degraded_shards: list[str] | None = Field(
+        None, description="Identifiers of the shards that did not answer, when present."
+    )
+
+
+class ListShardStatus(BaseModel):
+    partial: bool
+    shards_total: int
+    shards_ok: int
+    degraded_shards: list[str] | None = None
 
 
 class BatchSearchResult(BaseModel):

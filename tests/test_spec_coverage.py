@@ -64,7 +64,7 @@ OPERATIONS: dict[str, Call] = {
     "getDocument": lambda c: c.get_document(T, IDX, DOC),
     "deleteDocument": lambda c: c.delete_document(T, IDX, DOC),
     "getChunk": lambda c: c.get_chunk(T, IDX, CHUNK),
-    "deleteChunk": lambda c: c.delete_chunks(T, IDX, [7]),
+    "deleteChunk": lambda c: c.delete_chunk(T, IDX, CHUNK),
     "search": lambda c: c.search(T, IDX, query="q"),
     "batchSearch": lambda c: c.batch_search(T, IDX, [{"query": "q"}]),
     "compactIndex": lambda c: c.compact_index(T, IDX),

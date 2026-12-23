@@ -45,8 +45,8 @@ from ._http import (
 )
 from ._retry import RetryPolicy, compute_delay
 from ._singleflight import AsyncSingleflight
-from .errors import ValidationError
-from .pagination import AsyncPageIterator
+from .errors import ValidationError, delete_chunks_refused
+from .pagination import AsyncPageIterator, DocumentPages, Page
 
 __all__ = ["AsyncClient"]
 
@@ -303,6 +303,7 @@ class AsyncClient:
         return self._validate(M.TenantList, data).tenants
 
     async def create_tenant(self, name: str, *, id: str | None = None) -> M.Tenant:
+        """``POST /v1/tenants``. See :meth:`graphann.client.Client.create_tenant`."""
         body = self._dump(M.CreateTenantRequest(name=name, id=id))
         data = await self._request("POST", "/v1/tenants", body=body)
 
@@ -613,6 +614,12 @@ class AsyncClient:
     async def get_document(
         self, tenant_id: str, index_id: str, document_id: int | str
     ) -> M.Document:
+        """``GET .../documents/{docID}``. The integer document ID is for display.
+
+        The server raises ``ConflictError`` (409) when several documents have
+        the ID, and always on an index with more than one shard. Use
+        ``list_documents(prefix=...)`` with the external ID.
+        """
         data = await self._request(
             "GET",
             f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/documents/{path_segment(document_id)}",
@@ -622,6 +629,12 @@ class AsyncClient:
     async def delete_document(
         self, tenant_id: str, index_id: str, document_id: int | str
     ) -> dict[str, Any]:
+        """``DELETE .../documents/{docID}``. The integer document ID is for display.
+
+        The server raises ``ConflictError`` (409) and deletes nothing when
+        several documents have the ID, and always on an index with more than
+        one shard. Use :meth:`bulk_delete_by_external_ids`.
+        """
         data = await self._request(
             "DELETE",
             f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/documents/{path_segment(document_id)}",
@@ -637,9 +650,17 @@ class AsyncClient:
         prefix: str | None = None,
         page_size: int = 100,
     ) -> AsyncPageIterator[M.DocumentListEntry]:
-        async def fetch(
-            cursor: str | None,
-        ) -> tuple[list[M.DocumentListEntry], str | None]:
+        """Iterate documents by external-id prefix.
+
+        On an index with more than one shard, ``page.shards`` tells whether
+        the page lacks the documents of a shard. A later page returns them, so
+        a listing that reaches its end is complete. From the first partial
+        page on, the iterator keeps the returned IDs in memory and drops an ID
+        that comes again.
+        """
+        pages = DocumentPages()
+
+        async def fetch(cursor: str | None) -> Page[M.DocumentListEntry]:
             params: dict[str, Any] = {"limit": page_size}
             if prefix:
                 params["prefix"] = prefix
@@ -650,14 +671,20 @@ class AsyncClient:
                 f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/documents",
                 params=params,
             )
-            page = self._validate(M.DocumentListPage, data)
-            return list(page.documents), page.next_cursor
+            return pages.page(self._validate(M.DocumentListPage, data), cursor)
 
         return AsyncPageIterator(fetch)
 
     async def bulk_delete_documents(
         self, tenant_id: str, index_id: str, document_ids: list[int]
     ) -> M.BulkDeleteResponse:
+        """``DELETE .../documents`` by integer document IDs.
+
+        Each ID has the limits of :meth:`delete_document`: the server raises
+        ``ConflictError`` (409) and deletes nothing when one ID names several
+        documents or the index has more than one shard. Use
+        :meth:`bulk_delete_by_external_ids`.
+        """
         body = self._dump(M.BulkDeleteRequest(document_ids=document_ids))
         data = await self._request(
             "DELETE",
@@ -726,10 +753,20 @@ class AsyncClient:
 
         ``chunk_id`` is the integer chunk ID, or a UUID from the ``chunk_ids``
         that ingest returns. A UUID stops working when the server compacts the
-        chunk: the call then raises ``NotFoundError``. On a sharded index it can
-        also raise ``NotFoundError`` when another node holds the chunk. Servers
+        chunk: the call then raises ``NotFoundError``. On a sharded index, servers
+        before v4.177.19 also raise ``NotFoundError`` when another node holds
+        the chunk. Servers
         before v4.174.24 answer 400 to a UUID. The ``chunk_id`` of the response
         is always the integer ID.
+
+        The integer ID is for display: the server gives the number to another
+        chunk after a compaction, a delete or a restart. When two chunks have
+        the number, or the index has more than one shard, the server answers
+        409 (``ConflictError``). A UUID that the server does not know raises
+        ``NotFoundError`` with the code ``chunk_uuid_unknown``; the text can
+        still exist, so read the document by external ID. On an index with more
+        than one shard, a UUID read asks every replica, sets ``external_id`` and
+        raises ``ServerError`` (503, retried) when a replica did not answer.
         """
         data = await self._request(
             "GET",
@@ -737,24 +774,44 @@ class AsyncClient:
         )
         return self._validate(M.Chunk, data)
 
+    async def delete_chunk(
+        self, tenant_id: str, index_id: str, chunk_uuid: str
+    ) -> M.DeleteChunksResponse:
+        """``DELETE /v1/tenants/{tenantID}/indexes/{indexID}/chunks/{chunkUUID}``.
+
+        Deletes the one chunk that has a UUID from the ``chunk_ids`` of
+        :meth:`add_documents`. The request has no body. ``NotFoundError`` with
+        the code ``chunk_uuid_unknown`` does not mean that the text is deleted:
+        after compaction a chunk has no UUID, so use
+        :meth:`bulk_delete_by_external_ids`. After a retry, it can also mean
+        that an earlier attempt deleted the chunk. The server raises
+        ``ConflictError`` on an index with more than one shard, and on an index
+        with replicas when
+        the chunk is only a part of a document. It answers 503 with
+        ``Retry-After`` while other writes hold the index; the client retries.
+        This needs server v4.177.19 or later. An older server
+        answers 400 and deletes nothing.
+        """
+        data = await self._request(
+            "DELETE",
+            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/chunks/{path_segment(chunk_uuid)}",
+        )
+        return self._validate(M.DeleteChunksResponse, data)
+
     async def delete_chunks(
         self, tenant_id: str, index_id: str, chunk_ids: list[int]
     ) -> M.DeleteChunksResponse:
-        """``DELETE /v1/tenants/{tenantID}/indexes/{indexID}/chunks/{chunkID}``.
+        """Deprecated. Raises ``ConflictError`` and sends no request.
 
-        Single call with ``{"chunk_ids": [...]}`` body and a placeholder path
-        id; matches the Go SDK ``DeleteChunks`` semantics.
+        Servers from v4.177.19 refuse every delete by integer chunk ID with
+        409, and on an older server the ID can name a chunk of another document.
+
+        .. deprecated:: 0.21.0
+            Use :meth:`delete_chunk` with a chunk UUID, or
+            :meth:`bulk_delete_by_external_ids`.
         """
-        if not chunk_ids:
-            raise ValueError("delete_chunks requires at least one chunk id")
-        body = {"chunk_ids": list(chunk_ids)}
-        data = await self._request(
-            "DELETE",
-            f"/v1/tenants/{path_segment(tenant_id)}/indexes/{path_segment(index_id)}/chunks/0",
-            body=body,
-        )
-
-        return self._validate(M.DeleteChunksResponse, data)
+        del tenant_id, index_id, chunk_ids
+        raise delete_chunks_refused()
 
     # ==================================================================
     # Search

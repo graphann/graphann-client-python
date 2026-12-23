@@ -7,6 +7,7 @@ async clients raise consistent typed errors.
 
 from __future__ import annotations
 
+import warnings
 from typing import Any
 
 import httpx
@@ -23,6 +24,7 @@ __all__ = [
     "RateLimitError",
     "ServerError",
     "ValidationError",
+    "delete_chunks_refused",
     "error_for_response",
 ]
 
@@ -76,6 +78,20 @@ class NotFoundError(GraphANNError):
 
 class ConflictError(GraphANNError):
     """Raised on HTTP 409 responses."""
+
+
+DELETE_CHUNKS_REFUSED = (
+    "delete_chunks cannot delete by integer chunk ID, because the server gives "
+    "the numbers to other chunks after a compaction, a delete or a restart. "
+    "Use delete_chunk with a UUID from the chunk_ids of add_documents, or "
+    "bulk_delete_by_external_ids. No request was sent."
+)
+
+
+def delete_chunks_refused() -> ConflictError:
+    """Warn that ``delete_chunks`` is deprecated and return its error."""
+    warnings.warn(DELETE_CHUNKS_REFUSED, DeprecationWarning, stacklevel=3)
+    return ConflictError(DELETE_CHUNKS_REFUSED, code="conflict")
 
 
 class PayloadTooLargeError(GraphANNError):

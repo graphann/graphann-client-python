@@ -23,6 +23,8 @@ from graphann.errors import (
     ValidationError,
 )
 
+CHUNK_UUID = "0190f5fe-7c1a-7c3e-9a55-3f1d2b4c5d6e"
+
 
 @pytest.fixture
 def url() -> str:
@@ -538,28 +540,95 @@ def test_get_chunk_compacted_uuid_raises_not_found(
         c.get_chunk("t_unit", "i_1", "0190f5fe-7c1a-7c3e-9a55-3f1d2b4c5d6e")
 
 
-def test_delete_chunks_sends_id_list_to_placeholder_path(
-    httpx_mock: HTTPXMock, url: str
-) -> None:
+def test_delete_chunk_sends_uuid_without_body(httpx_mock: HTTPXMock, url: str) -> None:
     httpx_mock.add_response(
-        url=f"{url}/v1/tenants/t_unit/indexes/i_1/chunks/0",
+        url=f"{url}/v1/tenants/t_unit/indexes/i_1/chunks/{CHUNK_UUID}",
         method="DELETE",
-        json={"deleted": 3, "index_id": "i_1"},
+        json={"deleted": 1, "index_id": "i_1"},
     )
     with make_client(url) as c:
-        resp = c.delete_chunks("t_unit", "i_1", [10, 11, 12])
-    assert resp.deleted == 3
+        resp = c.delete_chunk("t_unit", "i_1", CHUNK_UUID)
+    assert resp.deleted == 1
     assert resp.index_id == "i_1"
     req = httpx_mock.get_request()
     assert req is not None
-    assert json.loads(req.content) == {"chunk_ids": [10, 11, 12]}
+    # A body makes the server read the request as a delete by integer ID.
+    assert req.content == b""
+    # The server reads ContentLength: chunked encoding gives -1, not 0.
+    assert "transfer-encoding" not in req.headers
+    assert req.headers.get("content-length", "0") == "0"
 
 
-def test_delete_chunks_rejects_empty_list(url: str) -> None:
-    with make_client(url) as c, pytest.raises(
-        ValueError, match="at least one chunk id"
+def test_delete_chunk_unknown_uuid_is_not_found(
+    httpx_mock: HTTPXMock, url: str
+) -> None:
+    httpx_mock.add_response(
+        method="DELETE",
+        status_code=404,
+        json={
+            "error": {"code": "chunk_uuid_unknown", "message": "no chunk has this UUID"}
+        },
+    )
+    with make_client(url) as c, pytest.raises(NotFoundError) as info:
+        c.delete_chunk("t_unit", "i_1", CHUNK_UUID)
+    assert info.value.code == "chunk_uuid_unknown"
+
+
+def test_delete_chunk_retries_busy_index(httpx_mock: HTTPXMock, url: str) -> None:
+    httpx_mock.add_response(
+        method="DELETE",
+        status_code=503,
+        headers={"Retry-After": "0"},
+        json={"error": {"code": "service_unavailable", "message": "busy"}},
+    )
+    httpx_mock.add_response(method="DELETE", json={"deleted": 1, "index_id": "i_1"})
+    with Client(base_url=url, api_key="k", max_retries=1) as c:
+        resp = c.delete_chunk("t_unit", "i_1", CHUNK_UUID)
+    assert resp.deleted == 1
+    assert len(httpx_mock.get_requests()) == 2
+
+
+def test_delete_chunks_is_refused_without_a_request(url: str) -> None:
+    with (
+        make_client(url) as c,
+        pytest.warns(DeprecationWarning, match="delete_chunk"),
+        pytest.raises(ConflictError) as info,
     ):
-        c.delete_chunks("t_unit", "i_1", [])
+        c.delete_chunks("t_unit", "i_1", [10, 11])
+    assert "delete_chunk" in str(info.value)
+    assert "bulk_delete_by_external_ids" in str(info.value)
+
+
+def test_get_chunk_reads_external_id(httpx_mock: HTTPXMock, url: str) -> None:
+    httpx_mock.add_response(
+        json={"chunk_id": 3, "text": "hello", "external_id": "doc-1"},
+    )
+    with make_client(url) as c:
+        chunk = c.get_chunk("t_unit", "i_1", CHUNK_UUID)
+    assert chunk.external_id == "doc-1"
+
+
+@pytest.mark.parametrize(
+    ("sent", "want"), [(["a", "doc_7f3c"], ["a", "doc_7f3c"]), (None, [])]
+)
+def test_import_documents_reads_external_ids(
+    httpx_mock: HTTPXMock, url: str, sent: list[str] | None, want: list[str]
+) -> None:
+    httpx_mock.add_response(
+        status_code=201,
+        json={
+            "index_id": "i_1",
+            "imported": 2,
+            "document_ids": [0, 1],
+            "external_ids": sent,
+            "status": "processing",
+        },
+    )
+    with make_client(url) as c:
+        resp = c.import_documents(
+            "t_unit", "i_1", [{"text": "a", "id": "a"}, {"text": "b"}]
+        )
+    assert resp.external_ids == want
 
 
 def test_get_llm_settings_uses_canonical_path(httpx_mock: HTTPXMock, url: str) -> None:

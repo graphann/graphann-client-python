@@ -35,12 +35,10 @@ REFUSED = ["", ".", ".."]
 
 OPS = table.load_spec_operations()
 
-# delete_chunks sends the placeholder 0 and carries the IDs in the body.
 CASES = [
     (op_id, param)
     for op_id, (_, path) in sorted(OPS.items())
     for param in re.findall(r"{(\w+)}", path)
-    if (op_id, param) != ("deleteChunk", "chunkID")
 ]
 
 
@@ -60,8 +58,6 @@ async def test_id_cannot_change_the_path(
     monkeypatch: pytest.MonkeyPatch, op_id: str, param: str, client_type: Any
 ) -> None:
     template = OPS[op_id][1]
-    if op_id == "deleteChunk":
-        template = template.replace("{chunkID}", "0")
     rec = table.Recorder(table.RESPONSES.get(op_id, {}))
     client = client_type(
         base_url=BASE, max_retries=0, transport=httpx.MockTransport(rec)
